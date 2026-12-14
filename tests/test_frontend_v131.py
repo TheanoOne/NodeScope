@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+class FrontendV131Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        root = Path(__file__).resolve().parent.parent / "web"
+        cls.html = (root / "index.html").read_text(encoding="utf-8")
+        cls.css = (root / "style.css").read_text(encoding="utf-8")
+        cls.script = (root / "app.js").read_text(encoding="utf-8")
+
+    def test_toolbar_order_and_background_button_style(self) -> None:
+        import_button = self.html.index('id="btn-import"')
+        subscribe_button = self.html.index('id="btn-subscribe"')
+        background_button = self.html.index('id="btn-background"')
+        settings_button = self.html.index('id="btn-settings"')
+
+        self.assertLess(import_button, subscribe_button)
+        self.assertLess(subscribe_button, background_button)
+        self.assertLess(background_button, settings_button)
+        self.assertIn(
+            'id="btn-background" class="btn secondary" title="选择背景图"',
+            self.html,
+        )
+
+    def test_titlebar_and_custom_dropdown_contract(self) -> None:
+        self.assertIn("grid-template-rows: 42px minmax(0, 1fr);", self.css)
+        self.assertIn(".material-trigger", self.css)
+        self.assertIn("width: 88px;", self.css)
+        self.assertNotIn('id="theme-select"', self.html)
+        self.assertNotIn('id="material-select"', self.html)
+        self.assertEqual(self.html.count('role="listbox"'), 2)
+        self.assertIn('id="theme-trigger"', self.html)
+        self.assertIn('id="material-trigger"', self.html)
+
+    def test_table_updates_are_incremental_and_bars_do_not_flicker(self) -> None:
+        self.assertIn("const resultRows = new Map();", self.script)
+        self.assertNotIn("body.replaceChildren();", self.script)
+        self.assertIn("if (tableChanged) renderTable();", self.script)
+        self.assertIn('dataset.clickBound !== "true"', self.script)
+        self.assertNotIn(".sparkline .speed-bar:hover", self.css)
+        self.assertNotIn("transition: opacity", self.css)
+
+
+if __name__ == "__main__":
+    unittest.main()

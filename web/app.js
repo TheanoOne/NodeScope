@@ -25,9 +25,14 @@ const state = {
   initialized: false,
   bootstrapping: false,
   polling: false,
+  themeMode: "System",
+  material: "Acrylic",
+  openDropdown: null,
   settings: loadSettings(),
   lastTheme: null,
 };
+
+const resultRows = new Map();
 
 function readEmbeddedBootstrap() {
   try {
@@ -130,7 +135,8 @@ function setTheme(resolvedTheme, mode = null) {
   document.documentElement.dataset.theme = theme;
   state.lastTheme = theme;
   if (mode && ["System", "Light", "Dark"].includes(mode)) {
-    $("#theme-select").value = mode;
+    state.themeMode = mode;
+    setDropdownValue("theme", mode);
   }
 }
 
@@ -138,7 +144,170 @@ function setMaterial(material) {
   const valid = new Set(["None", "Acrylic", "Mica", "MicaAlt"]);
   const value = valid.has(material) ? material : "Acrylic";
   document.documentElement.dataset.material = value;
-  $("#material-select").value = value;
+  state.material = value;
+  setDropdownValue("material", value);
+}
+
+function dropdownElements(kind) {
+  const wrapper = document.querySelector(`.dropdown[data-dropdown="${kind}"]`);
+  if (!wrapper) return null;
+  return {
+    wrapper,
+    trigger: wrapper.querySelector(".select-pill"),
+    menu: wrapper.querySelector(".dropdown-menu"),
+    options: Array.from(wrapper.querySelectorAll(".dropdown-option")),
+  };
+}
+
+function setDropdownValue(kind, value) {
+  const elements = dropdownElements(kind);
+  if (!elements) return;
+  const selected = elements.options.find(
+    (option) => option.dataset.value === value,
+  );
+  if (!selected) return;
+  if (elements.wrapper.dataset.value === value) return;
+  elements.wrapper.dataset.value = value;
+  elements.trigger.dataset.value = value;
+  elements.trigger.querySelector(".select-value").textContent =
+    selected.querySelector("span").textContent.trim();
+  elements.options.forEach((option) => {
+    const isSelected = option === selected;
+    option.classList.toggle("selected", isSelected);
+    option.setAttribute("aria-selected", String(isSelected));
+  });
+}
+
+function openDropdown(kind, focusSelected = false) {
+  const elements = dropdownElements(kind);
+  if (!elements) return;
+  if (state.openDropdown && state.openDropdown !== kind) {
+    closeDropdown(state.openDropdown);
+  }
+  elements.menu.classList.remove("hidden");
+  elements.wrapper.classList.add("open");
+  elements.trigger.setAttribute("aria-expanded", "true");
+  state.openDropdown = kind;
+  if (focusSelected) {
+    const selected =
+      elements.options.find((option) => option.dataset.value === elements.trigger.dataset.value)
+      || elements.options[0];
+    selected?.focus();
+  }
+}
+
+function closeDropdown(kind = null, restoreFocus = false) {
+  const kinds = kind ? [kind] : ["theme", "material"];
+  for (const currentKind of kinds) {
+    const elements = dropdownElements(currentKind);
+    if (!elements) continue;
+    elements.menu.classList.add("hidden");
+    elements.wrapper.classList.remove("open");
+    elements.trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) elements.trigger.focus();
+  }
+  if (!kind || state.openDropdown === kind) {
+    state.openDropdown = null;
+  }
+}
+
+async function selectDropdownOption(kind, value) {
+  closeDropdown(kind, true);
+  const api = pywebviewApi();
+  if (!api) return;
+  try {
+    const result =
+      kind === "theme"
+        ? await api.set_theme(value)
+        : await api.set_material(value);
+    if (!result?.ok) {
+      notify(result?.message || "设置保存失败", true);
+      return;
+    }
+    if (kind === "theme") {
+      setTheme(result.resolved_theme, result.theme_mode || value);
+    } else {
+      setMaterial(result.material || value);
+    }
+  } catch (error) {
+    notify(String(error.message || error), true);
+  }
+}
+
+function initializeDropdowns() {
+  for (const kind of ["theme", "material"]) {
+    const elements = dropdownElements(kind);
+    if (!elements || elements.wrapper.dataset.bound === "true") continue;
+    elements.wrapper.dataset.bound = "true";
+
+    elements.trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (state.openDropdown === kind) closeDropdown(kind);
+      else openDropdown(kind);
+    });
+
+    elements.trigger.addEventListener("keydown", (event) => {
+      if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        if (state.openDropdown === kind) {
+          const selected =
+            elements.options.find(
+              (option) => option.dataset.value === elements.trigger.dataset.value,
+            ) || elements.options[0];
+          selected?.focus();
+        } else {
+          openDropdown(kind, true);
+        }
+      } else if (["Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        if (state.openDropdown === kind) closeDropdown(kind);
+        else openDropdown(kind, true);
+      } else if (event.key === "Escape" && state.openDropdown === kind) {
+        event.preventDefault();
+        closeDropdown(kind, true);
+      }
+    });
+
+    elements.options.forEach((option, index) => {
+      option.addEventListener("click", (event) => {
+        event.stopPropagation();
+        selectDropdownOption(kind, option.dataset.value);
+      });
+      option.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeDropdown(kind, true);
+          return;
+        }
+        if (event.key === "Tab") {
+          closeDropdown(kind);
+          return;
+        }
+        if (["Enter", " "].includes(event.key)) {
+          event.preventDefault();
+          option.click();
+          return;
+        }
+        const targets = {
+          ArrowDown: Math.min(elements.options.length - 1, index + 1),
+          ArrowUp: Math.max(0, index - 1),
+          Home: 0,
+          End: elements.options.length - 1,
+        };
+        if (event.key in targets) {
+          event.preventDefault();
+          elements.options[targets[event.key]].focus();
+        }
+      });
+    });
+  }
+
+  if (document.body.dataset.dropdownOutsideBound !== "true") {
+    document.body.dataset.dropdownOutsideBound = "true";
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".dropdown")) closeDropdown();
+    });
+  }
 }
 
 function setWindowMaximized(maximized) {
@@ -224,41 +393,96 @@ function sortedResults() {
 
 function renderTable() {
   const body = $("#result-body");
-  body.replaceChildren();
   const rows = sortedResults();
-  for (const result of rows) {
-    const row = document.createElement("tr");
-    row.dataset.name = result.name;
-    if (state.selectedName === result.name) row.classList.add("selected");
-    row.addEventListener("click", () => {
-      state.selectedName = result.name;
-      $("#status-label").textContent = result.error
-        ? `${result.name}：${result.error}`
-        : result.status === "success"
-          ? `${result.name}：RTT ${formatNumber(result.rtt, 1, "ms")}，平均 ${formatNumber(result.average, 2, "MB/s")}`
-          : `${result.name}：等待测试`;
-      $$("#result-body tr").forEach((item) => item.classList.remove("selected"));
-      row.classList.add("selected");
-    });
+  const activeNames = new Set(rows.map((result) => result.name));
 
-    const index = cell(String(result.index), "col-index");
-    const name = cell(result.name, "col-name cell-name");
-    if (["failed", "cancelled"].includes(result.status)) name.classList.add("failed");
-    name.title = result.name;
-    const type = cell(result.type, "col-type");
-    const rtt = numberCell(result.rtt, "ms", "col-num", latencyClass(result.rtt));
-    const std = numberCell(result.rtt_std, "ms", "col-num", latencyClass(result.rtt_std));
-    const http = numberCell(result.http, "ms", "col-num", latencyClass(result.http));
-    const average = numberCell(result.average, "MB/s", "col-speed", "speed-cell");
-    const maximum = numberCell(result.maximum, "MB/s", "col-speed", "speed-cell");
-    const sparkline = chartCell(Array.isArray(result.samples) ? result.samples : []);
-    const udp = cell(result.udp || "未测试", "col-udp muted-cell");
-
-    row.append(index, name, type, rtt, std, http, average, maximum, sparkline, udp);
-    body.append(row);
+  for (const [name, row] of resultRows) {
+    if (!activeNames.has(name)) {
+      row.remove();
+      resultRows.delete(name);
+    }
   }
+
+  for (const result of rows) {
+    let row = resultRows.get(result.name);
+    if (!row) {
+      row = document.createElement("tr");
+      row.dataset.name = result.name;
+      resultRows.set(result.name, row);
+    }
+    updateResultRow(row, result);
+    row.classList.toggle("selected", state.selectedName === result.name);
+  }
+
+  if (state.selectedName && !activeNames.has(state.selectedName)) {
+    state.selectedName = null;
+  }
+
+  rows.forEach((result, index) => {
+    const row = resultRows.get(result.name);
+    const current = body.children[index] || null;
+    if (current !== row) body.insertBefore(row, current);
+  });
+
   $("#empty-state").classList.toggle("hidden", Boolean(rows.length));
   updateSortMarks();
+}
+
+function updateResultRow(row, result) {
+  const snapshot = JSON.stringify(result);
+  if (row.dataset.snapshot === snapshot) return;
+
+  const index = cell(String(result.index), "col-index");
+  const name = cell(result.name, "col-name cell-name");
+  if (["failed", "cancelled"].includes(result.status)) {
+    name.classList.add("failed");
+  }
+  name.title = result.name;
+  const type = cell(result.type, "col-type");
+  const rtt = numberCell(result.rtt, "ms", "col-num", latencyClass(result.rtt));
+  const std = numberCell(
+    result.rtt_std,
+    "ms",
+    "col-num",
+    latencyClass(result.rtt_std),
+  );
+  const http = numberCell(
+    result.http,
+    "ms",
+    "col-num",
+    latencyClass(result.http),
+  );
+  const average = numberCell(
+    result.average,
+    "MB/s",
+    "col-speed",
+    "speed-cell",
+  );
+  const maximum = numberCell(
+    result.maximum,
+    "MB/s",
+    "col-speed",
+    "speed-cell",
+  );
+  const sparkline = chartCell(
+    Array.isArray(result.samples) ? result.samples : [],
+  );
+  const udp = cell(result.udp || "未测试", "col-udp muted-cell");
+
+  row.replaceChildren(
+    index,
+    name,
+    type,
+    rtt,
+    std,
+    http,
+    average,
+    maximum,
+    sparkline,
+    udp,
+  );
+  row.dataset.snapshot = snapshot;
+  row.dataset.status = result.status;
 }
 
 function cell(text, className) {
@@ -446,6 +670,7 @@ async function pollBackend() {
   if (!state.initialized || !pywebviewApi()) return;
   try {
     const data = await pywebviewApi().poll();
+    let tableChanged = false;
     if (data.resolved_theme) setTheme(data.resolved_theme, data.theme_mode);
     if (data.status) $("#status-label").textContent = data.status;
     if (data.summary) state.summary = data.summary;
@@ -453,14 +678,18 @@ async function pollBackend() {
       if (event.type === "node_started") {
         state.activeNodes.add(event.result.name);
         mergeResult(event.result);
+        tableChanged = true;
       } else if (event.type === "node_finished") {
         state.activeNodes.delete(event.result.name);
         mergeResult(event.result);
+        tableChanged = true;
       } else if (event.type === "complete") {
         state.results = event.results || state.results;
         state.activeNodes.clear();
+        tableChanged = true;
       } else if (event.type === "cancelled") {
         state.activeNodes.clear();
+        tableChanged = true;
       } else if (event.type === "error") {
         notify(event.message || "测速失败", true);
       }
@@ -470,7 +699,7 @@ async function pollBackend() {
     }
     setBusy(Boolean(data.busy));
     updateSummary();
-    renderTable();
+    if (tableChanged) renderTable();
   } catch {
     // The bridge is briefly unavailable during window startup/shutdown.
   }
@@ -536,6 +765,28 @@ async function startTest() {
 }
 
 function bindEvents() {
+  initializeDropdowns();
+  if ($("#result-body").dataset.clickBound !== "true") {
+    $("#result-body").dataset.clickBound = "true";
+    $("#result-body").addEventListener("click", (event) => {
+      const row = event.target.closest("tr[data-name]");
+      if (!row) return;
+      const result = state.results.find(
+        (item) => item.name === row.dataset.name,
+      );
+      if (!result) return;
+      state.selectedName = result.name;
+      $("#status-label").textContent = result.error
+        ? `${result.name}：${result.error}`
+        : result.status === "success"
+          ? `${result.name}：RTT ${formatNumber(result.rtt, 1, "ms")}，平均 ${formatNumber(result.average, 2, "MB/s")}`
+          : `${result.name}：等待测试`;
+      $$("#result-body tr").forEach((item) => {
+        item.classList.remove("selected");
+      });
+      row.classList.add("selected");
+    });
+  }
   $("#btn-import").addEventListener("click", chooseYaml);
   $("#btn-subscribe").addEventListener("click", () => openModal("subscribe-modal"));
   $("#btn-settings").addEventListener("click", () => {
@@ -555,14 +806,6 @@ function bindEvents() {
     } else if (!result?.cancelled && result?.message) {
       notify(result.message, true);
     }
-  });
-  $("#theme-select").addEventListener("change", async (event) => {
-    const result = await pywebviewApi()?.set_theme(event.target.value);
-    if (result?.ok) setTheme(result.resolved_theme, result.theme_mode);
-  });
-  $("#material-select").addEventListener("change", async (event) => {
-    const result = await pywebviewApi()?.set_material(event.target.value);
-    if (result?.ok) setMaterial(result.material);
   });
   $("#btn-export-json").addEventListener("click", () => exportResult("json"));
   $("#btn-export-csv").addEventListener("click", () => exportResult("csv"));

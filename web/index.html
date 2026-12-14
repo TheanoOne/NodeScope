@@ -18,7 +18,7 @@
           <strong>NodeScope</strong>
           <span>节点测速台</span>
         </div>
-        <span id="top-version" class="top-version">v1.3.0</span>
+        <span id="top-version" class="top-version">v1.3.1</span>
       </div>
       <div class="window-controls" role="group" aria-label="窗口控制">
         <button id="btn-minimize" class="window-control" type="button" title="最小化" aria-label="最小化">
@@ -52,7 +52,7 @@
               <div class="brand-line">
                 <h1>NodeScope</h1>
                 <span class="brand-cn">节点测速台</span>
-                <span id="version" class="version">v1.3.0</span>
+                <span id="version" class="version">v1.3.1</span>
               </div>
               <p>Clash / Mihomo Node Benchmark</p>
             </div>
@@ -64,6 +64,7 @@
           <div class="toolbar-left">
             <button id="btn-import" class="btn secondary">导入 YAML</button>
             <button id="btn-subscribe" class="btn secondary">导入订阅</button>
+            <button id="btn-background" class="btn secondary" title="选择背景图">选择背景图</button>
             <button id="btn-settings" class="btn secondary">设置</button>
             <span class="divider"></span>
             <button id="btn-start" class="btn primary">开始测速</button>
@@ -73,23 +74,70 @@
             <button id="btn-help" class="btn text">使用说明</button>
             <button id="btn-export-json" class="btn text" disabled>导出 JSON</button>
             <button id="btn-export-csv" class="btn text" disabled>导出 CSV</button>
-            <button id="btn-background" class="btn text">背景</button>
-            <label class="select-pill">
-              <span>主题</span>
-              <select id="theme-select">
-                <option value="System">跟随系统</option>
-                <option value="Light">浅色</option>
-                <option value="Dark">深色</option>
-              </select>
-            </label>
-            <label class="select-pill material-pill">
-              <select id="material-select">
-                <option value="None">None</option>
-                <option value="Acrylic">Acrylic</option>
-                <option value="Mica">Mica</option>
-                <option value="MicaAlt">MicaAlt</option>
-              </select>
-            </label>
+            <div class="dropdown" data-dropdown="theme">
+              <button
+                id="theme-trigger"
+                class="select-pill theme-trigger"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="theme-menu"
+              >
+                <span class="select-label">主题</span>
+                <span class="select-value">跟随系统</span>
+                <svg class="select-chevron" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M2.5 4.5 6 8l3.5-3.5" />
+                </svg>
+              </button>
+              <div id="theme-menu" class="dropdown-menu hidden" role="listbox" aria-label="主题">
+                <button class="dropdown-option selected" type="button" role="option" data-value="System" aria-selected="true">
+                  <span>跟随系统</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+                <button class="dropdown-option" type="button" role="option" data-value="Light" aria-selected="false">
+                  <span>浅色</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+                <button class="dropdown-option" type="button" role="option" data-value="Dark" aria-selected="false">
+                  <span>深色</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="dropdown" data-dropdown="material">
+              <button
+                id="material-trigger"
+                class="select-pill material-trigger"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="material-menu"
+                aria-label="窗口材质"
+              >
+                <span class="select-value">Acrylic</span>
+                <svg class="select-chevron" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M2.5 4.5 6 8l3.5-3.5" />
+                </svg>
+              </button>
+              <div id="material-menu" class="dropdown-menu hidden" role="listbox" aria-label="窗口材质">
+                <button class="dropdown-option" type="button" role="option" data-value="None" aria-selected="false">
+                  <span>None</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+                <button class="dropdown-option selected" type="button" role="option" data-value="Acrylic" aria-selected="true">
+                  <span>Acrylic</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+                <button class="dropdown-option" type="button" role="option" data-value="Mica" aria-selected="false">
+                  <span>Mica</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+                <button class="dropdown-option" type="button" role="option" data-value="MicaAlt" aria-selected="false">
+                  <span>MicaAlt</span>
+                  <svg class="option-check" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.3 6.2 2.3 2.3 5.1-5.1" /></svg>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -187,7 +235,7 @@
         <p>1. 导入 Clash/Mihomo YAML，或直接拖入 YAML 文件。</p>
         <p>2. 测速时建议关闭 TUN/系统代理，避免二次代理影响结果。</p>
         <p>3. 双击标题栏可最大化，窗口边缘可拖动缩放。</p>
-        <p>4. 背景菜单可更换本地照片；“主题”支持跟随 Windows、浅色和深色。</p>
+        <p>4. “选择背景图”可更换本地照片；“主题”支持跟随 Windows、浅色和深色。</p>
         <p>5. 选中失败节点可在底部查看具体原因。</p>
       </div>
       <div class="modal-actions">
