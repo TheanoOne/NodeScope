@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-material="Acrylic">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NodeScope 节点测速台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="wallpaper" aria-hidden="true"></div>
+  <div id="wallpaper-veil" aria-hidden="true"></div>
+
+  <div id="drop-zone" class="app-shell">
+    <header class="titlebar">
+      <div class="title-drag pywebview-drag-region">
+        <div class="mini-logo">N</div>
+        <div class="titlebar-copy">
+          <strong>NodeScope</strong>
+          <span>节点测速台</span>
+        </div>
+        <span id="top-version" class="top-version">v1.2.1</span>
+      </div>
+      <div class="window-controls">
+        <button id="btn-minimize" class="window-control" title="最小化">—</button>
+        <button id="btn-maximize" class="window-control" title="最大化">□</button>
+        <button id="btn-close" class="window-control close" title="关闭">×</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="glass header-card">
+        <div class="heading-row">
+          <div class="brand">
+            <div class="app-logo">N</div>
+            <div>
+              <div class="brand-line">
+                <h1>NodeScope</h1>
+                <span class="brand-cn">节点测速台</span>
+                <span id="version" class="version">v1.2.1</span>
+              </div>
+              <p>Clash / Mihomo Node Benchmark</p>
+            </div>
+          </div>
+          <div class="heading-note">多节点并行 · 单连接 · 多维度测速</div>
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <button id="btn-import" class="btn secondary">导入 YAML</button>
+            <button id="btn-subscribe" class="btn secondary">导入订阅</button>
+            <button id="btn-settings" class="btn secondary">设置</button>
+            <span class="divider"></span>
+            <button id="btn-start" class="btn primary">开始测速</button>
+            <button id="btn-stop" class="btn danger" disabled>停止</button>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-help" class="btn text">使用说明</button>
+            <button id="btn-export-json" class="btn text" disabled>导出 JSON</button>
+            <button id="btn-export-csv" class="btn text" disabled>导出 CSV</button>
+            <button id="btn-background" class="btn text">背景</button>
+            <label class="select-pill">
+              <span>主题</span>
+              <select id="theme-select">
+                <option value="System">跟随系统</option>
+                <option value="Light">浅色</option>
+                <option value="Dark">深色</option>
+              </select>
+            </label>
+            <label class="select-pill material-pill">
+              <select id="material-select">
+                <option value="None">None</option>
+                <option value="Acrylic">Acrylic</option>
+                <option value="Mica">Mica</option>
+                <option value="MicaAlt">MicaAlt</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="glass status-card">
+        <div id="source-label" class="source-label">未导入配置</div>
+        <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+        <div class="status-meta">
+          <span id="progress-label">0 / 0</span>
+          <span id="current-label">等待导入节点</span>
+          <span class="status-spacer"></span>
+          <span id="traffic-label">流量 0 B</span>
+          <span id="elapsed-label">耗时 00:00</span>
+        </div>
+      </section>
+
+      <section class="glass table-card">
+        <div class="table-scroll">
+          <table id="result-table">
+            <thead>
+              <tr>
+                <th data-key="index" class="col-index">序号</th>
+                <th data-key="name" class="col-name">节点名称</th>
+                <th data-key="type" class="col-type">类型</th>
+                <th data-key="rtt" class="col-num">延迟 RTT</th>
+                <th data-key="rtt_std" class="col-num">RTT 标准差</th>
+                <th data-key="http" class="col-num">HTTP 延迟</th>
+                <th data-key="average" class="col-speed">平均速度 <span class="sort-mark">▼</span></th>
+                <th data-key="maximum" class="col-speed">最大速度</th>
+                <th data-key="samples" class="col-chart">每秒速度</th>
+                <th data-key="udp" class="col-udp">UDP 类型</th>
+              </tr>
+            </thead>
+            <tbody id="result-body"></tbody>
+          </table>
+          <div id="empty-state" class="empty-state">
+            <span>将 YAML 文件拖到这里，或点击“导入 YAML”</span>
+          </div>
+        </div>
+      </section>
+
+      <footer class="glass footer-card">
+        <span id="status-label">就绪。测速前建议暂时关闭 TUN/系统代理。</span>
+        <span class="footer-right">Mihomo v1.19.35 · UDP 类型：未测试</span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel glass">
+      <div class="modal-title">
+        <h2>测速设置</h2>
+        <button class="modal-close" data-close="settings-modal">×</button>
+      </div>
+      <div class="settings-grid">
+        <label>Ping 次数 <input id="set-ping" type="number" min="1" max="50"></label>
+        <label>单次超时（秒） <input id="set-timeout" type="number" min="0.5" max="30" step="0.5"></label>
+        <label>下载测速时长（秒） <input id="set-duration" type="number" min="1" max="120"></label>
+        <label>单节点流量上限（MB） <input id="set-cap" type="number" min="1" max="2048"></label>
+        <label class="wide">延迟测试地址 <input id="set-latency-url" type="url"></label>
+        <label class="wide">下载测速地址 <input id="set-speed-url" type="url"></label>
+        <label>节点名称过滤（正则） <input id="set-filter"></label>
+        <label>并行节点数 <input id="set-parallel" type="number" min="1" max="8"></label>
+      </div>
+      <p class="hint">默认 3 节点并行、延迟采样 3 次、每节点下载 4 秒。多路下载会共同占用本机总带宽。</p>
+      <div class="modal-actions">
+        <button class="btn secondary" data-close="settings-modal">取消</button>
+        <button id="btn-save-settings" class="btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="subscribe-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel glass">
+      <div class="modal-title">
+        <h2>导入 Clash 订阅</h2>
+        <button class="modal-close" data-close="subscribe-modal">×</button>
+      </div>
+      <p class="hint">请输入返回 Clash/Mihomo YAML 的 HTTP(S) 订阅链接。链接只用于本次导入。</p>
+      <input id="subscribe-url" type="password" class="wide-input" placeholder="https://example.com/api/v1/client/subscribe?...&flag=meta">
+      <div class="modal-actions">
+        <button class="btn secondary" data-close="subscribe-modal">取消</button>
+        <button id="btn-subscribe-confirm" class="btn primary">导入</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel glass">
+      <div class="modal-title">
+        <h2>使用说明</h2>
+        <button class="modal-close" data-close="help-modal">×</button>
+      </div>
+      <div class="help-copy">
+        <p>1. 导入 Clash/Mihomo YAML，或直接拖入 YAML 文件。</p>
+        <p>2. 测速时建议关闭 TUN/系统代理，避免二次代理影响结果。</p>
+        <p>3. 双击标题栏可最大化，窗口边缘可拖动缩放。</p>
+        <p>4. 背景菜单可更换本地照片；“主题”支持跟随 Windows、浅色和深色。</p>
+        <p>5. 选中失败节点可在底部查看具体原因。</p>
+      </div>
+      <div class="modal-actions">
+        <button class="btn primary" data-close="help-modal">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <div id="drop-mask" class="drop-mask hidden">
+    <div class="drop-card glass">
+      <strong>松开以加载 YAML</strong>
+      <span>Clash / Mihomo 配置文件</span>
+    </div>
+  </div>
+  <script id="bootstrap-data" type="application/json">__NODESCOPE_BOOTSTRAP__</script>
+  <script>
+    window.__inlineScriptRan = true;
+    window.__jsError = "";
+    document.getElementById("status-label").textContent = "界面脚本启动中…";
+    window.addEventListener("error", (event) => {
+      window.__jsError = event.message;
+      document.getElementById("status-label").textContent = `界面脚本错误：${event.message}`;
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      window.__jsError = String(event.reason);
+      document.getElementById("status-label").textContent = `界面初始化错误：${event.reason}`;
+    });
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>

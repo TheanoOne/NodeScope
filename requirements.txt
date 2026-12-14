@@ -1,0 +1,5 @@
+PyYAML==6.0.3
+pyinstaller==6.16.0
+tkinterdnd2==0.4.3
+pillow==13.0.0
+pywebview==6.2.1

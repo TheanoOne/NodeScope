@@ -1,0 +1,38 @@
+NodeScope v1.2.2 third-party notices
+
+1. Mihomo
+   Version: v1.19.35
+   Project: https://github.com/MetaCubeX/mihomo
+   License: GNU General Public License v3.0
+   The unmodified official Windows amd64 compatible executable is distributed
+   alongside NodeScope and executed as a separate process.
+   Complete license text: LICENSE-mihomo.txt
+
+2. Python
+   Copyright (c) Python Software Foundation.
+   License: Python Software Foundation License.
+
+3. Tcl/Tk
+   Copyright (c) Tcl/Tk contributors.
+   License: BSD-style licenses.
+
+4. PyYAML
+   Copyright (c) Kirill Simonov and contributors.
+   License: MIT.
+
+5. PyInstaller
+   Copyright (c) PyInstaller Development Team.
+   License: GPL-2.0-or-later with a special exception permitting distribution
+   of bundled applications under other licenses.
+
+6. tkinterdnd2
+   Project: https://github.com/pmgagne/tkinterdnd2
+   License: MIT
+
+7. Pillow
+   Project: https://github.com/python-pillow/Pillow
+   License: HPND
+
+8. pywebview
+   Project: https://github.com/r0x0r/pywebview
+   License: BSD 3-Clause

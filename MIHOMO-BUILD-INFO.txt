@@ -1,0 +1,7 @@
+Component: Mihomo
+Version: v1.19.35
+Source: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35
+Downloaded asset: mihomo-windows-amd64-compatible-v1.19.35.zip
+SHA-256 (mihomo.exe):
+C9FD94DDD922BBF0151D046F3B3DB4F4BE02DA9F8BFC32CF288ACDE0CD507F27
+License: GPL-3.0
