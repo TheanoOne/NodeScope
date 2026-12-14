@@ -1,4 +1,4 @@
-NodeScope v1.5.3 third-party notices
+NodeScope v1.5.4 third-party notices
 
 1. Mihomo
    Version: v1.19.35

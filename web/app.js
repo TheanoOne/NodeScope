@@ -377,9 +377,9 @@ function updateSummary() {
   const summary = state.summary || {};
   const total = Number(summary.total_nodes || state.nodes.length || 0);
   const completed = Number(summary.completed_nodes || 0);
-  const active = state.busy ? state.activeNodes.size : 0;
-  const workDone = Math.min(total, completed + active * 0.5);
-  const progress = total > 0 ? Math.min(100, (workDone / total) * 100) : 0;
+  // The bar and the "x / total" label deliberately share the exact same
+  // completed-node count. Running nodes must not contribute partial progress.
+  const progress = total > 0 ? Math.min(100, (completed / total) * 100) : 0;
   $("#progress-fill").style.width = `${progress}%`;
   $("#progress-label").textContent = `${completed} / ${total}`;
   $("#traffic-label").textContent = `流量 ${formatBytes(summary.total_bytes || 0)}`;

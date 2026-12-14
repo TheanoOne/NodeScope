@@ -31,7 +31,19 @@ class FeedbackV140Tests(unittest.TestCase):
         self.assertIn("row-pending", self.script)
         self.assertIn("node-status-badge testing", self.script)
         self.assertIn(".node-status-badge.testing", self.css)
-        self.assertIn("active * 0.5", self.script)
+        self.assertNotIn("active * 0.5", self.script)
+
+    def test_progress_bar_counts_only_finished_nodes(self) -> None:
+        start = self.script.index("function updateSummary()")
+        end = self.script.index("function ", start + 20)
+        body = self.script[start:end]
+        progress_calculation = body[: body.index('$("#progress-label")')]
+
+        self.assertIn("const completed = Number(summary.completed_nodes || 0);", body)
+        self.assertIn("(completed / total) * 100", body)
+        self.assertNotIn("workDone", progress_calculation)
+        self.assertNotIn("activeNodes", progress_calculation)
+        self.assertNotIn("0.5", progress_calculation)
 
     def test_partial_metrics_and_failures_have_distinct_rendering(self) -> None:
         self.assertIn('event.type === "node_progress"', self.script)
