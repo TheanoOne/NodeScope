@@ -32,6 +32,8 @@ const state = {
   material: "Acrylic",
   backgroundPath: "",
   openDropdown: null,
+  bridgeAttempts: 0,
+  lastPollError: "",
   settings: { ...DEFAULT_SETTINGS },
   lastTheme: null,
 };
@@ -49,6 +51,19 @@ function readEmbeddedBootstrap() {
 
 function pywebviewApi() {
   return window.pywebview?.api;
+}
+
+function reportClientLog(level, message, context = {}) {
+  try {
+    const api = pywebviewApi();
+    if (api && typeof api.log_client === "function") {
+      Promise.resolve(
+        api.log_client(level, String(message).slice(0, 1000), context),
+      ).catch(() => {});
+    }
+  } catch {
+    // Logging must never create another frontend failure.
+  }
 }
 
 function escapeText(value) {
@@ -729,8 +744,17 @@ function scheduleBridgeInit(delay = 350) {
 
 async function init() {
   if (state.initialized || state.bootstrapping) return;
-  if (!pywebviewApi()) {
+  state.bridgeAttempts += 1;
+  const api = pywebviewApi();
+  if (!api || typeof api.bootstrap !== "function") {
     $("#status-label").textContent = "正在初始化界面桥接…";
+    if (state.bridgeAttempts === 1 || state.bridgeAttempts % 10 === 0) {
+      reportClientLog("warning", "界面桥接方法尚未就绪", {
+        attempt: state.bridgeAttempts,
+        apiPresent: Boolean(api),
+        apiKeys: api ? Object.keys(api).slice(0, 20) : [],
+      });
+    }
     scheduleBridgeInit(350);
     return;
   }
@@ -742,14 +766,22 @@ async function init() {
   populateSettings();
   $("#status-label").textContent = "正在加载上次配置和背景…";
   try {
-    const data = await pywebviewApi().bootstrap();
+    const data = await api.bootstrap();
     applyState(data, true);
     state.initialized = true;
+    state.bridgeAttempts = 0;
+    reportClientLog("info", "前端桥接初始化成功", {
+      version: data.version || "",
+    });
     $("#status-label").textContent = data.status || "就绪。";
     startPolling();
   } catch (error) {
     state.initialized = false;
     $("#status-label").textContent = "界面桥接正在就绪，正在重试…";
+    reportClientLog("error", "前端启动加载失败", {
+      attempt: state.bridgeAttempts,
+      error: String(error?.message || error),
+    });
     scheduleBridgeInit(500);
   } finally {
     state.bootstrapping = false;
@@ -758,14 +790,29 @@ async function init() {
 
 async function pollBackend() {
   state.pollTimer = null;
-  if (!state.initialized || !pywebviewApi()) return;
+  const api = pywebviewApi();
+  if (
+    !state.initialized ||
+    !api ||
+    typeof api.poll !== "function"
+  ) {
+    const message = "轮询接口尚未就绪";
+    if (message !== state.lastPollError) {
+      state.lastPollError = message;
+      reportClientLog("warning", message, {
+        apiPresent: Boolean(api),
+      });
+    }
+    if (state.initialized) schedulePoll(500);
+    return;
+  }
   if (state.pollInFlight) {
     schedulePoll(500);
     return;
   }
   state.pollInFlight = true;
   try {
-    const data = await pywebviewApi().poll();
+    const data = await api.poll();
     let tableChanged = false;
     if (data.resolved_theme) setTheme(data.resolved_theme, data.theme_mode);
     if (data.status) $("#status-label").textContent = data.status;
@@ -799,8 +846,18 @@ async function pollBackend() {
     setBusy(Boolean(data.busy));
     updateSummary();
     if (tableChanged) renderTable();
-  } catch {
-    // The bridge is briefly unavailable during window startup/shutdown.
+    if (state.lastPollError) {
+      reportClientLog("info", "轮询已恢复", {
+        previousError: state.lastPollError,
+      });
+      state.lastPollError = "";
+    }
+  } catch (error) {
+    const message = String(error?.message || error);
+    if (message !== state.lastPollError) {
+      state.lastPollError = message;
+      reportClientLog("warning", "轮询接口调用失败", { error: message });
+    }
   } finally {
     state.pollInFlight = false;
     schedulePoll(state.busy ? 300 : 800);
@@ -965,7 +1022,13 @@ function bindEvents() {
   });
   $("#btn-start").addEventListener("click", startTest);
   $("#btn-stop").addEventListener("click", async () => {
-    await pywebviewApi()?.cancel_test();
+    try {
+      await pywebviewApi()?.cancel_test();
+    } catch (error) {
+      reportClientLog("error", "停止测速调用失败", {
+        error: String(error?.message || error),
+      });
+    }
   });
   $("#btn-help").addEventListener("click", () => openModal("help-modal"));
   $("#btn-background-path").addEventListener("click", chooseBackground);
@@ -977,9 +1040,22 @@ function bindEvents() {
   });
   $("#btn-save-settings").addEventListener("click", saveSettings);
   const windowAction = async (action) => {
-    const result = await pywebviewApi()?.window_action(action);
-    if (typeof result?.maximized === "boolean") {
-      setWindowMaximized(result.maximized);
+    const api = pywebviewApi();
+    if (!api || typeof api.window_action !== "function") {
+      reportClientLog("error", "窗口控制接口不可用", { action });
+      $("#status-label").textContent = "窗口控制接口尚未就绪，请稍后重试";
+      return;
+    }
+    try {
+      const result = await api.window_action(action);
+      if (typeof result?.maximized === "boolean") {
+        setWindowMaximized(result.maximized);
+      }
+    } catch (error) {
+      reportClientLog("error", "窗口控制操作失败", {
+        action,
+        error: String(error?.message || error),
+      });
     }
   };
   $("#btn-minimize").addEventListener("click", () => windowAction("minimize"));
@@ -1109,3 +1185,16 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
 });
 window.addEventListener("pywebviewready", init);
+window.addEventListener("error", (event) => {
+  reportClientLog("error", "前端未捕获异常", {
+    message: String(event.message || ""),
+    source: String(event.filename || ""),
+    line: Number(event.lineno || 0),
+  });
+});
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  reportClientLog("error", "前端未处理 Promise 异常", {
+    message: String(reason?.message || reason || ""),
+  });
+});

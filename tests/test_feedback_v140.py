@@ -39,6 +39,18 @@ class FeedbackV140Tests(unittest.TestCase):
         self.assertIn('cell("失败"', self.script)
         self.assertIn(".metric-failed", self.css)
 
+    def test_bridge_initialization_and_client_logging_are_guarded(self) -> None:
+        self.assertIn(
+            'typeof api.bootstrap !== "function"',
+            self.script,
+        )
+        self.assertIn("reportClientLog", self.script)
+        self.assertIn("api.log_client", self.script)
+        self.assertIn(
+            'typeof api.window_action !== "function"',
+            self.script,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

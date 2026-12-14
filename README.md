@@ -56,6 +56,10 @@ NodeScope 是一个 Windows 桌面版 Clash/Mihomo 节点测速工具。它逐�
 - 导出结果不包含服务器地址、密码或订阅链接。
 - 程序不会修改系统代理、路由表或现有 Clash 配置。
 
+## 内部诊断日志
+
+软件会在 `NodeScopeData/logs/nodescope.log` 写入滚动诊断日志，用于排查桥接、文件选择器、测速核心和异常退出问题。日志会自动脱敏 URL 查询参数与密码、令牌等凭据，不包含节点原始配置。
+
 ## 从源码构建
 
 要求：
@@ -77,7 +81,7 @@ cd E:\你的路径\nodescope
 
 ```text
 dist\NodeScope.exe
-release\NodeScope-1.5.0-win-x64.zip
+release\NodeScope-1.5.1-win-x64.zip
 ```
 
 运行单元测试：

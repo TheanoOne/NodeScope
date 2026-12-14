@@ -4,6 +4,7 @@ import base64
 import copy
 import ctypes
 import io
+import logging
 import queue
 import re
 import sys
@@ -25,6 +26,9 @@ from .models import NodeResult, ProxyNode, RunSummary, TestSettings
 from .preferences import PreferencesStore
 from .theme import THEME_MODES, resolve_theme
 from .window_material import MATERIALS
+
+
+logger = logging.getLogger(__name__)
 
 
 def _settings_from_options(options: dict[str, Any]) -> TestSettings:
@@ -133,61 +137,65 @@ def _cursor_monitor_work_area() -> tuple[int, int, int, int] | None:
         return None
 
 
-def _center_and_show_window(window: webview.Window) -> None:
+def _center_window_when_shown(window: webview.Window) -> None:
     if not window.events.shown.wait(10):
+        logger.warning("窗口 shown 事件超时，跳过居中定位")
         return
+    work_area = _cursor_monitor_work_area()
+    if work_area is None:
+        logger.warning("无法获取鼠标所在显示器的工作区，保留默认窗口位置")
+        return
+
+    def position_window() -> tuple[int, int, int, int]:
+        user32 = ctypes.windll.user32
+        native = window.native
+        handle = native.Handle
+        hwnd = int(handle.ToInt64())
+        rect = wintypes.RECT()
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.RECT),
+        ]
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise OSError("GetWindowRect 失败")
+        size = (rect.right - rect.left, rect.bottom - rect.top)
+        x, y = _centered_in_work_area(work_area, size)
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        if not user32.SetWindowPos(
+            hwnd,
+            0,
+            x,
+            y,
+            0,
+            0,
+            0x0001 | 0x0004 | 0x0010,
+        ):
+            raise OSError("SetWindowPos 失败")
+        return x, y, size[0], size[1]
+
     try:
-        work_area = _cursor_monitor_work_area()
-        native = getattr(window, "native", None)
-        if work_area is not None and native is not None and sys.platform == "win32":
-            try:
-                try:
-                    from System import Action
-                except ImportError:
-                    import webview.platforms.winforms  # noqa: F401
-
-                    from System import Action
-
-                def position_window() -> None:
-                    user32 = ctypes.windll.user32
-                    handle = native.Handle
-                    hwnd = int(handle.ToInt64())
-                    rect = wintypes.RECT()
-                    user32.GetWindowRect.argtypes = [
-                        wintypes.HWND,
-                        ctypes.POINTER(wintypes.RECT),
-                    ]
-                    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                        return
-                    size = (rect.right - rect.left, rect.bottom - rect.top)
-                    x, y = _centered_in_work_area(work_area, size)
-                    user32.SetWindowPos.argtypes = [
-                        wintypes.HWND,
-                        wintypes.HWND,
-                        ctypes.c_int,
-                        ctypes.c_int,
-                        ctypes.c_int,
-                        ctypes.c_int,
-                        wintypes.UINT,
-                    ]
-                    user32.SetWindowPos(
-                        hwnd,
-                        0,
-                        x,
-                        y,
-                        0,
-                        0,
-                        0x0001 | 0x0004 | 0x0010,
-                    )
-
-                native.Invoke(Action(position_window))
-            except (AttributeError, OSError, TypeError, ValueError):
-                pass
-    finally:
-        try:
-            window.show()
-        except Exception:
-            pass
+        x, y, width, height = _run_on_window_ui_thread(
+            window,
+            position_window,
+        )
+        logger.info(
+            "窗口已居中：work_area=%s size=%sx%s position=(%s,%s)",
+            work_area,
+            width,
+            height,
+            x,
+            y,
+        )
+    except Exception:
+        logger.exception("窗口居中定位失败，保留默认位置")
 
 
 def _run_on_window_ui_thread(window: webview.Window, callback: Any) -> Any:
@@ -252,6 +260,8 @@ class WebApi:
         self._run_started_at: float | None = None
 
     def bootstrap(self) -> dict[str, Any]:
+        started = time.monotonic()
+        logger.info("开始后台启动加载")
         self._migrate_settings()
         last_path = self.preferences.preferences.last_yaml_path
         if last_path and Path(last_path).is_file():
@@ -261,6 +271,13 @@ class WebApi:
                 self.status = "已自动加载上次 YAML。"
             except Exception as exc:
                 self.status = f"上次 YAML 自动加载失败：{exc}"
+                logger.warning("上次 YAML 自动加载失败：%s", exc)
+        logger.info(
+            "后台启动加载完成 duration=%.3fs nodes=%s background=%s",
+            time.monotonic() - started,
+            len(self.nodes),
+            bool(self.preferences.preferences.background_path),
+        )
         return self._state(include_background=True)
 
     def _migrate_settings(self) -> None:
@@ -275,10 +292,16 @@ class WebApi:
             _settings_payload(self.settings),
             revision=TEST_SETTINGS_REVISION,
         )
+        logger.info(
+            "测速设置迁移完成 revision=%s speed_cap_mb=%s",
+            TEST_SETTINGS_REVISION,
+            self.settings.speed_cap_mb,
+        )
 
     def choose_yaml(self) -> dict[str, Any]:
         if self.window is None:
             return {"ok": False, "message": "窗口尚未初始化。"}
+        logger.info("打开 YAML 文件选择器")
         if not self._dialog_lock.acquire(blocking=False):
             return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
         try:
@@ -294,11 +317,14 @@ class WebApi:
                 ),
             )
         except Exception as exc:
+            logger.exception("无法打开 YAML 文件选择器")
             return {"ok": False, "message": f"无法打开 YAML 选择器：{exc}"}
         finally:
             self._dialog_lock.release()
         if not paths:
+            logger.info("YAML 文件选择已取消")
             return {"ok": False, "cancelled": True}
+        logger.info("已选择 YAML 文件：%s", Path(paths[0]).name)
         return self.load_yaml_path(paths[0])
 
     def load_yaml_path(self, path: str) -> dict[str, Any]:
@@ -306,10 +332,17 @@ class WebApi:
             loaded = load_config(path)
         except Exception as exc:
             self.status = f"配置导入失败：{exc}"
+            logger.warning("配置导入失败：%s", exc)
             return {"ok": False, "message": self.status}
         self.preferences.set_last_yaml(path)
         self._apply_loaded(loaded.nodes, loaded.source_label)
         self.status = f"配置导入成功：{loaded.source_label}"
+        logger.info(
+            "配置导入成功 source=%s nodes=%s warnings=%s",
+            loaded.source_label,
+            len(loaded.nodes),
+            len(loaded.warnings),
+        )
         return {"ok": True, **self._state()}
 
     def load_yaml_content(self, filename: str, content: str) -> dict[str, Any]:
@@ -327,18 +360,27 @@ class WebApi:
                 return self.load_yaml_path(str(target))
             except OSError as exc:
                 last_error = exc
+        logger.error("无法保存拖入的配置：%s", last_error)
         return {"ok": False, "message": f"无法保存拖入的配置：{last_error}"}
 
     def load_subscription(self, url: str) -> dict[str, Any]:
         if self.busy:
             return {"ok": False, "message": "当前正在测速。"}
+        logger.info("开始导入远程订阅")
         try:
             loaded = load_config(url)
         except Exception as exc:
             self.status = f"订阅导入失败：{exc}"
+            logger.warning("订阅导入失败：%s", exc)
             return {"ok": False, "message": self.status}
         self._apply_loaded(loaded.nodes, loaded.source_label)
         self.status = f"订阅导入成功：{loaded.source_label}"
+        logger.info(
+            "订阅导入成功 source=%s nodes=%s warnings=%s",
+            loaded.source_label,
+            len(loaded.nodes),
+            len(loaded.warnings),
+        )
         return {"ok": True, **self._state()}
 
     def start_test(self, options: dict[str, Any]) -> dict[str, Any]:
@@ -355,6 +397,14 @@ class WebApi:
             revision=TEST_SETTINGS_REVISION,
         )
         self.settings = settings
+        logger.info(
+            "开始测速 ping=%s timeout=%s duration=%s cap_mb=%s parallel=%s",
+            settings.ping_count,
+            settings.timeout_seconds,
+            settings.speed_duration_seconds,
+            settings.speed_cap_mb,
+            settings.parallel_nodes,
+        )
         eligible = [
             node
             for node in self.nodes
@@ -391,14 +441,43 @@ class WebApi:
             _settings_payload(settings),
             revision=TEST_SETTINGS_REVISION,
         ):
+            logger.error("无法写入本地设置文件")
             return {"ok": False, "message": "无法写入本地设置文件。"}
         self.settings = settings
+        logger.info(
+            "测速设置已保存 ping=%s timeout=%s duration=%s cap_mb=%s parallel=%s",
+            settings.ping_count,
+            settings.timeout_seconds,
+            settings.speed_duration_seconds,
+            settings.speed_cap_mb,
+            settings.parallel_nodes,
+        )
         return {"ok": True, "settings": _settings_payload(settings)}
+
+    def log_client(
+        self,
+        level: str,
+        message: str,
+        context: Any = None,
+    ) -> dict[str, Any]:
+        normalized = str(level).lower()
+        log_method = {
+            "info": logger.info,
+            "warning": logger.warning,
+            "error": logger.error,
+        }.get(normalized, logger.info)
+        log_method(
+            "前端 | %s | context=%s",
+            str(message)[:1000],
+            str(context)[:1000],
+        )
+        return {"ok": True}
 
     def cancel_test(self) -> dict[str, Any]:
         if self.busy:
             self.cancel_event.set()
             self.status = "正在停止测速…"
+            logger.info("用户请求停止测速")
         return self._state()
 
     def poll(self) -> dict[str, Any]:
@@ -459,7 +538,9 @@ class WebApi:
     def choose_background(self) -> dict[str, Any]:
         if self.window is None:
             return {"ok": False}
+        logger.info("打开背景图片选择器")
         if not self._dialog_lock.acquire(blocking=False):
+            logger.warning("背景图片选择器请求被忽略：已有文件对话框")
             return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
         try:
             paths = _run_on_window_ui_thread(
@@ -474,15 +555,19 @@ class WebApi:
                 ),
             )
         except Exception as exc:
+            logger.exception("无法打开图片选择器")
             return {"ok": False, "message": f"无法打开图片选择器：{exc}"}
         finally:
             self._dialog_lock.release()
         if not paths:
+            logger.info("背景图片选择已取消")
             return {"ok": False, "cancelled": True}
         path = str(Path(paths[0]).resolve())
+        logger.info("已选择背景图片：%s", Path(path).name)
         try:
             data = _image_data_url(path)
         except Exception as exc:
+            logger.exception("背景图片加载失败")
             return {"ok": False, "message": f"背景加载失败：{exc}"}
         self.preferences.set_background(path)
         return {
@@ -504,7 +589,9 @@ class WebApi:
         if self.window is None or not self.results:
             return {"ok": False, "message": "没有可导出的结果。"}
         extension = ".csv" if kind == "csv" else ".json"
+        logger.info("打开导出文件选择器 kind=%s", kind)
         if not self._dialog_lock.acquire(blocking=False):
+            logger.warning("导出对话框请求被忽略：已有文件对话框")
             return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
         try:
             paths = _run_on_window_ui_thread(
@@ -522,10 +609,12 @@ class WebApi:
                 ),
             )
         except Exception as exc:
+            logger.exception("无法打开导出对话框")
             return {"ok": False, "message": f"无法打开导出窗口：{exc}"}
         finally:
             self._dialog_lock.release()
         if not paths:
+            logger.info("导出文件选择已取消")
             return {"ok": False, "cancelled": True}
         target = Path(paths[0] if isinstance(paths, (list, tuple)) else paths)
         results = self._ordered_results()
@@ -537,12 +626,15 @@ class WebApi:
             else:
                 export_json(target, results, summary, self.settings)
         except Exception as exc:
+            logger.exception("导出结果失败 kind=%s", kind)
             return {"ok": False, "message": f"导出失败：{exc}"}
+        logger.info("结果导出成功 kind=%s file=%s", kind, target.name)
         return {"ok": True, "path": str(target)}
 
     def window_action(self, action: str) -> dict[str, Any]:
         if self.window is None:
             return {"ok": False}
+        logger.info("窗口操作 action=%s", action)
         if action == "minimize":
             self.window.minimize()
         elif action == "maximize":
@@ -580,12 +672,27 @@ class WebApi:
     def _run_worker(self, settings: TestSettings, eligible_count: int) -> None:
         runners: list[MihomoRunner] = []
         try:
+            logger.info("测速后台线程启动 eligible=%s", eligible_count)
             for _index in range(min(settings.parallel_nodes, eligible_count)):
                 runner = MihomoRunner(copy.deepcopy(self.nodes))
                 runner.start()
                 runners.append(runner)
+            logger.info("Mihomo 测试核心已启动 count=%s", len(runners))
 
             def callback(event: str, result: NodeResult, summary: RunSummary) -> None:
+                if event in {"node_started", "node_finished"}:
+                    logger.info(
+                        "节点事件 event=%s index=%s type=%s status=%s "
+                        "rtt=%s http=%s avg=%s error=%s",
+                        event,
+                        result.index,
+                        result.type,
+                        result.status,
+                        result.rtt_avg_ms,
+                        result.http_latency_ms,
+                        result.average_mb_s,
+                        result.error,
+                    )
                 self.events.put(
                     {
                         "type": event,
@@ -604,6 +711,13 @@ class WebApi:
                 f"测速完成：{sum(r.succeeded for r in final_results)} 成功，"
                 f"{sum(not r.succeeded for r in final_results)} 失败。"
             )
+            logger.info(
+                "测速完成 success=%s failed=%s bytes=%s elapsed=%.3fs",
+                sum(r.succeeded for r in final_results),
+                sum(not r.succeeded for r in final_results),
+                sum(r.bytes_downloaded for r in final_results),
+                self.summary.elapsed_seconds,
+            )
             self.events.put(
                 {
                     "type": "complete",
@@ -613,13 +727,16 @@ class WebApi:
             )
         except BenchmarkCancelled:
             self.status = "测速已停止。"
+            logger.info("测速已取消")
             self.events.put({"type": "cancelled"})
         except Exception as exc:
             self.status = f"测速失败：{exc}"
+            logger.exception("测速后台线程异常")
             self.events.put({"type": "error", "message": str(exc)})
         finally:
             for runner in runners:
                 runner.close()
+            logger.info("Mihomo 测试核心已关闭 count=%s", len(runners))
             self.busy = False
             self.events.put({"type": "worker_done"})
 
@@ -741,7 +858,6 @@ def run_web_app() -> None:
         width=1280,
         height=800,
         min_size=(1040, 620),
-        hidden=True,
         frameless=True,
         easy_drag=False,
         draggable=False,
@@ -751,7 +867,7 @@ def run_web_app() -> None:
     )
     api.window = window
     webview.start(
-        _center_and_show_window,
+        _center_window_when_shown,
         args=(window,),
         debug=False,
         private_mode=True,
