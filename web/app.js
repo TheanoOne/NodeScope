@@ -25,6 +25,9 @@ const state = {
   initialized: false,
   bootstrapping: false,
   polling: false,
+  pollInFlight: false,
+  pollTimer: null,
+  bridgeRetryTimer: null,
   themeMode: "System",
   material: "Acrylic",
   openDropdown: null,
@@ -119,6 +122,7 @@ function setBusy(busy) {
   state.busy = Boolean(busy);
   $("#btn-import").disabled = state.busy;
   $("#btn-subscribe").disabled = state.busy;
+  $("#btn-background").disabled = state.busy;
   $("#btn-settings").disabled = state.busy;
   $("#btn-start").disabled = state.busy || !state.nodes.length;
   $("#btn-stop").disabled = !state.busy;
@@ -645,29 +649,67 @@ function mergeResult(result) {
   else state.results.push(result);
 }
 
+function schedulePoll(delay) {
+  if (state.pollTimer !== null) clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+  if (!state.initialized || !pywebviewApi()) {
+    state.polling = false;
+    return;
+  }
+  state.polling = true;
+  state.pollTimer = setTimeout(pollBackend, delay);
+}
+
+function startPolling() {
+  if (!state.initialized) return;
+  schedulePoll(250);
+}
+
+function scheduleBridgeInit(delay = 350) {
+  if (state.initialized || state.bridgeRetryTimer !== null) return;
+  state.bridgeRetryTimer = setTimeout(() => {
+    state.bridgeRetryTimer = null;
+    init();
+  }, delay);
+}
+
 async function init() {
-  if (state.initialized || state.bootstrapping || !pywebviewApi()) return;
+  if (state.initialized || state.bootstrapping) return;
+  if (!pywebviewApi()) {
+    $("#status-label").textContent = "正在初始化界面桥接…";
+    scheduleBridgeInit(350);
+    return;
+  }
   state.bootstrapping = true;
+  if (state.bridgeRetryTimer !== null) {
+    clearTimeout(state.bridgeRetryTimer);
+    state.bridgeRetryTimer = null;
+  }
   populateSettings();
+  $("#status-label").textContent = "正在加载上次配置和背景…";
   try {
     const data = await pywebviewApi().bootstrap();
     applyState(data, true);
     state.initialized = true;
     $("#status-label").textContent = data.status || "就绪。";
+    startPolling();
   } catch (error) {
     state.initialized = false;
     $("#status-label").textContent = "界面桥接正在就绪，正在重试…";
+    scheduleBridgeInit(500);
   } finally {
     state.bootstrapping = false;
-  }
-  if (!state.polling) {
-    state.polling = true;
-    setInterval(pollBackend, 240);
   }
 }
 
 async function pollBackend() {
+  state.pollTimer = null;
   if (!state.initialized || !pywebviewApi()) return;
+  if (state.pollInFlight) {
+    schedulePoll(500);
+    return;
+  }
+  state.pollInFlight = true;
   try {
     const data = await pywebviewApi().poll();
     let tableChanged = false;
@@ -702,6 +744,9 @@ async function pollBackend() {
     if (tableChanged) renderTable();
   } catch {
     // The bridge is briefly unavailable during window startup/shutdown.
+  } finally {
+    state.pollInFlight = false;
+    schedulePoll(state.busy ? 300 : 800);
   }
 }
 
@@ -948,20 +993,11 @@ if (embeddedBootstrap) {
   applyState(embeddedBootstrap, true);
   state.initialized = true;
   $("#status-label").textContent = embeddedBootstrap.status || "就绪。";
+  startPolling();
+} else {
+  scheduleBridgeInit(120);
 }
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
-  if (!embeddedBootstrap) setTimeout(init, 120);
 });
 window.addEventListener("pywebviewready", init);
-if (!state.polling) {
-  state.polling = true;
-  setInterval(pollBackend, 240);
-}
-setInterval(() => {
-  if (!state.initialized && !state.bootstrapping && pywebviewApi()) init();
-  if (!state.initialized) {
-    const bridgeType = window.pywebview ? "object" : "undefined";
-    $("#status-label").textContent = `正在初始化界面桥接（pywebview: ${bridgeType}）…`;
-  }
-}, 350);

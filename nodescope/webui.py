@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import copy
 import io
-import json
 import queue
 import re
 import sys
@@ -425,15 +424,20 @@ def run_web_app() -> None:
     template = (asset_root / "index.html").read_text(encoding="utf-8")
     styles = (asset_root / "style.css").read_text(encoding="utf-8")
     script = (asset_root / "app.js").read_text(encoding="utf-8")
-    bootstrap_data = json.dumps(
-        api.bootstrap(), ensure_ascii=False
-    ).replace("</", "<\\/")
+    preferences = api.preferences.preferences
+    initial_theme = resolve_theme(preferences.theme_mode).lower()
+    template = template.replace(
+        'data-theme="light"', f'data-theme="{initial_theme}"'
+    ).replace(
+        'data-material="Acrylic"',
+        f'data-material="{preferences.window_material}"',
+    )
     html = (
         template.replace(
             '<link rel="stylesheet" href="style.css">',
             f"<style>{styles}</style>",
         )
-        .replace("__NODESCOPE_BOOTSTRAP__", bootstrap_data)
+        .replace("__NODESCOPE_BOOTSTRAP__", "null")
         .replace(
             '<script src="app.js"></script>',
             f"<script>{script}</script>",
