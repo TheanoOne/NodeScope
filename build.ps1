@@ -108,7 +108,7 @@ if ($SkipPackage) {
 }
 
 $releaseRoot = Join-Path $project "release"
-$releaseDir = Join-Path $releaseRoot "NodeScope-1.3.3-win-x64"
+$releaseDir = Join-Path $releaseRoot "NodeScope-1.3.4-win-x64"
 if (Test-Path -LiteralPath $releaseDir) {
     $resolved = (Resolve-Path -LiteralPath $releaseDir).Path
     if (-not $resolved.StartsWith((Resolve-Path -LiteralPath $project).Path, [StringComparison]::OrdinalIgnoreCase)) {
@@ -137,7 +137,7 @@ Copy-Item -LiteralPath (Join-Path $project "MIHOMO-BUILD-INFO.txt") -Destination
 $exeHash = (Get-FileHash -LiteralPath (Join-Path $releaseDir "NodeScope.exe") -Algorithm SHA256).Hash
 "$exeHash  NodeScope.exe" | Set-Content -LiteralPath (Join-Path $releaseDir "SHA256SUMS.txt") -Encoding ascii
 
-$zip = Join-Path $releaseRoot "NodeScope-1.3.3-win-x64.zip"
+$zip = Join-Path $releaseRoot "NodeScope-1.3.4-win-x64.zip"
 if (Test-Path -LiteralPath $zip) {
     Remove-Item -LiteralPath $zip -Force
 }

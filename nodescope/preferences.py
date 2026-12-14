@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(slots=True)
@@ -13,6 +14,7 @@ class Preferences:
     window_material: str = "Mica"
     theme_mode: str = "System"
     background_path: str = ""
+    test_settings: dict[str, Any] = field(default_factory=dict)
 
 
 class PreferencesStore:
@@ -45,6 +47,10 @@ class PreferencesStore:
         self.preferences.background_path = str(Path(path).resolve()) if path else ""
         return self._save()
 
+    def set_test_settings(self, settings: dict[str, Any]) -> bool:
+        self.preferences.test_settings = dict(settings)
+        return self._save()
+
     def _load(self) -> None:
         for directory in (self.data_dir, self.fallback_dir):
             path = directory / "settings.json"
@@ -58,6 +64,7 @@ class PreferencesStore:
             material = raw.get("window_material", "Mica")
             theme_mode = raw.get("theme_mode", "System")
             background_path = raw.get("background_path", "")
+            test_settings = raw.get("test_settings", {})
             self.preferences = Preferences(
                 last_yaml_path=last_path if isinstance(last_path, str) else "",
                 window_material=(
@@ -70,6 +77,9 @@ class PreferencesStore:
                 ),
                 background_path=(
                     background_path if isinstance(background_path, str) else ""
+                ),
+                test_settings=(
+                    test_settings if isinstance(test_settings, dict) else {}
                 ),
             )
             self.active_path = path

@@ -25,13 +25,64 @@ from .theme import THEME_MODES, resolve_theme
 from .window_material import MATERIALS
 
 
+def _settings_from_options(options: dict[str, Any]) -> TestSettings:
+    if not isinstance(options, dict):
+        raise ValueError("设置数据格式无效。")
+    defaults = TestSettings()
+    settings = TestSettings(
+        ping_count=int(options.get("ping_count", defaults.ping_count)),
+        timeout_seconds=float(
+            options.get("timeout_seconds", defaults.timeout_seconds)
+        ),
+        speed_duration_seconds=float(
+            options.get(
+                "speed_duration_seconds",
+                defaults.speed_duration_seconds,
+            )
+        ),
+        speed_cap_mb=int(options.get("speed_cap_mb", defaults.speed_cap_mb)),
+        latency_url=str(
+            options.get("latency_url", defaults.latency_url)
+        ),
+        speed_url=str(options.get("speed_url", defaults.speed_url)),
+        name_filter=str(options.get("name_filter", defaults.name_filter)),
+        parallel_nodes=int(
+            options.get("parallel_nodes", defaults.parallel_nodes)
+        ),
+    )
+    settings.validate()
+    return settings
+
+
+def _settings_payload(settings: TestSettings) -> dict[str, Any]:
+    return {
+        "ping_count": settings.ping_count,
+        "timeout_seconds": settings.timeout_seconds,
+        "speed_duration_seconds": settings.speed_duration_seconds,
+        "speed_cap_mb": settings.speed_cap_mb,
+        "latency_url": settings.latency_url,
+        "speed_url": settings.speed_url,
+        "name_filter": settings.name_filter,
+        "parallel_nodes": settings.parallel_nodes,
+    }
+
+
+def _saved_settings(raw: dict[str, Any]) -> TestSettings:
+    try:
+        return _settings_from_options(raw)
+    except (TypeError, ValueError):
+        return TestSettings()
+
+
 class WebApi:
     def __init__(self) -> None:
         self.window: webview.Window | None = None
         self.preferences = PreferencesStore()
         self.nodes: list[ProxyNode] = []
         self.results: dict[str, NodeResult] = {}
-        self.settings = TestSettings()
+        self.settings = _saved_settings(
+            self.preferences.preferences.test_settings
+        )
         self.summary = RunSummary()
         self.events: queue.Queue[dict[str, Any]] = queue.Queue()
         self.cancel_event = threading.Event()
@@ -113,21 +164,10 @@ class WebApi:
         if not self.nodes:
             return {"ok": False, "message": "请先导入节点配置。"}
         try:
-            settings = TestSettings(
-                ping_count=int(options.get("ping_count", 3)),
-                timeout_seconds=float(options.get("timeout_seconds", 3)),
-                speed_duration_seconds=float(
-                    options.get("speed_duration_seconds", 4)
-                ),
-                speed_cap_mb=int(options.get("speed_cap_mb", 128)),
-                latency_url=str(options.get("latency_url", "")),
-                speed_url=str(options.get("speed_url", "")),
-                name_filter=str(options.get("name_filter", "")),
-                parallel_nodes=int(options.get("parallel_nodes", 3)),
-            )
-            settings.validate()
+            settings = _settings_from_options(options)
         except (TypeError, ValueError) as exc:
             return {"ok": False, "message": f"设置无效：{exc}"}
+        self.preferences.set_test_settings(_settings_payload(settings))
         self.settings = settings
         eligible = [
             node
@@ -154,6 +194,16 @@ class WebApi:
         )
         self.worker.start()
         return {"ok": True, **self._state()}
+
+    def save_settings(self, options: dict[str, Any]) -> dict[str, Any]:
+        try:
+            settings = _settings_from_options(options)
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "message": f"设置无效：{exc}"}
+        if not self.preferences.set_test_settings(_settings_payload(settings)):
+            return {"ok": False, "message": "无法写入本地设置文件。"}
+        self.settings = settings
+        return {"ok": True, "settings": _settings_payload(settings)}
 
     def cancel_test(self) -> dict[str, Any]:
         if self.busy:
@@ -392,16 +442,7 @@ class WebApi:
             "material": self.preferences.preferences.window_material,
             "background_path": self.preferences.preferences.background_path,
             "busy": self.busy,
-            "settings": {
-                "ping_count": self.settings.ping_count,
-                "timeout_seconds": self.settings.timeout_seconds,
-                "speed_duration_seconds": self.settings.speed_duration_seconds,
-                "speed_cap_mb": self.settings.speed_cap_mb,
-                "latency_url": self.settings.latency_url,
-                "speed_url": self.settings.speed_url,
-                "name_filter": self.settings.name_filter,
-                "parallel_nodes": self.settings.parallel_nodes,
-            },
+            "settings": _settings_payload(self.settings),
         }
         if include_background:
             path = self.preferences.preferences.background_path

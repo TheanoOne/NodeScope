@@ -29,13 +29,21 @@ class FrontendV131Tests(unittest.TestCase):
 
     def test_titlebar_and_custom_dropdown_contract(self) -> None:
         self.assertIn("grid-template-rows: 42px minmax(0, 1fr);", self.css)
-        self.assertIn(".material-trigger", self.css)
-        self.assertIn("width: 88px;", self.css)
+        self.assertIn(".appearance-field .select-pill", self.css)
         self.assertNotIn('id="theme-select"', self.html)
         self.assertNotIn('id="material-select"', self.html)
         self.assertEqual(self.html.count('role="listbox"'), 2)
         self.assertIn('id="theme-trigger"', self.html)
         self.assertIn('id="material-trigger"', self.html)
+        settings_start = self.html.index('id="settings-modal"')
+        self.assertGreater(self.html.index('id="theme-trigger"'), settings_start)
+        self.assertGreater(self.html.index('id="material-trigger"'), settings_start)
+        self.assertLess(
+            self.html.index('id="material-trigger"'),
+            self.html.index('id="btn-background-path"'),
+        )
+        self.assertNotIn("localStorage", self.script)
+        self.assertIn("api.save_settings", self.script)
 
     def test_table_updates_are_incremental_and_bars_do_not_flicker(self) -> None:
         self.assertIn("const resultRows = new Map();", self.script)

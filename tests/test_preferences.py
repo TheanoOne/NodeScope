@@ -28,6 +28,17 @@ class PreferencesTests(unittest.TestCase):
         self.assertTrue(store.set_window_material("MicaAlt"))
         self.assertTrue(store.set_theme_mode("Dark"))
         self.assertTrue(store.set_background(str(yaml_path)))
+        test_settings = {
+            "ping_count": 5,
+            "timeout_seconds": 4.5,
+            "speed_duration_seconds": 8.0,
+            "speed_cap_mb": 256,
+            "latency_url": "https://example.com/204",
+            "speed_url": "https://example.com/speed.bin",
+            "name_filter": "香港",
+            "parallel_nodes": 2,
+        }
+        self.assertTrue(store.set_test_settings(test_settings))
         self.assertTrue(store.active_path.is_file())
 
         reloaded = PreferencesStore(data_dir, fallback)
@@ -39,6 +50,7 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(
             reloaded.preferences.background_path, str(yaml_path.resolve())
         )
+        self.assertEqual(reloaded.preferences.test_settings, test_settings)
 
     def test_invalid_settings_fall_back_to_empty_preferences(self) -> None:
         data_dir = self.root / "portable"

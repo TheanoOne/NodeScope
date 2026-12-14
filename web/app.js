@@ -32,7 +32,7 @@ const state = {
   material: "Acrylic",
   backgroundPath: "",
   openDropdown: null,
-  settings: loadSettings(),
+  settings: { ...DEFAULT_SETTINGS },
   lastTheme: null,
 };
 
@@ -45,18 +45,6 @@ function readEmbeddedBootstrap() {
   } catch {
     return null;
   }
-}
-
-function loadSettings() {
-  try {
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem("nodescope:settings") || "{}")) };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
-}
-
-function saveSettings() {
-  localStorage.setItem("nodescope:settings", JSON.stringify(state.settings));
 }
 
 function pywebviewApi() {
@@ -797,6 +785,42 @@ function readSettingsFromForm() {
   return settings;
 }
 
+async function saveSettings() {
+  const api = pywebviewApi();
+  if (!api) {
+    notify("设置保存失败：界面桥接尚未就绪", true);
+    return;
+  }
+  let settings;
+  try {
+    settings = readSettingsFromForm();
+  } catch (error) {
+    notify(String(error.message || error), true);
+    return;
+  }
+
+  const button = $("#btn-save-settings");
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = "正在保存…";
+  try {
+    const result = await api.save_settings(settings);
+    if (!result?.ok) {
+      notify(result?.message || "设置保存失败", true);
+      return;
+    }
+    state.settings = { ...state.settings, ...(result.settings || settings) };
+    populateSettings();
+    closeModal("settings-modal");
+    notify("测速设置已保存");
+  } catch (error) {
+    notify(`设置保存失败：${error.message || error}`, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 async function chooseYaml() {
   const api = pywebviewApi();
   if (!api) return;
@@ -886,16 +910,7 @@ function bindEvents() {
   $("#subscribe-url").addEventListener("keydown", (event) => {
     if (event.key === "Enter") loadSubscription();
   });
-  $("#btn-save-settings").addEventListener("click", () => {
-    try {
-      state.settings = readSettingsFromForm();
-      saveSettings();
-      closeModal("settings-modal");
-      notify("测速设置已保存");
-    } catch (error) {
-      notify(String(error.message || error), true);
-    }
-  });
+  $("#btn-save-settings").addEventListener("click", saveSettings);
   const windowAction = async (action) => {
     const result = await pywebviewApi()?.window_action(action);
     if (typeof result?.maximized === "boolean") {
