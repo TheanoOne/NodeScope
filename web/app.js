@@ -35,7 +35,6 @@ const state = {
   bridgeAttempts: 0,
   lastPollError: "",
   dragRequested: false,
-  dragResetTimer: null,
   settings: { ...DEFAULT_SETTINGS },
   lastTheme: null,
 };
@@ -995,10 +994,6 @@ async function chooseBackground() {
 
 function releaseWindowDrag() {
   state.dragRequested = false;
-  if (state.dragResetTimer !== null) {
-    clearTimeout(state.dragResetTimer);
-    state.dragResetTimer = null;
-  }
 }
 
 async function startWindowDrag(event) {
@@ -1010,18 +1005,20 @@ async function startWindowDrag(event) {
   }
   event.preventDefault();
   state.dragRequested = true;
-  state.dragResetTimer = setTimeout(releaseWindowDrag, 1500);
   try {
     const result = await api.start_window_drag();
     if (!result?.ok) {
-      releaseWindowDrag();
       reportClientLog("warning", "标题栏原生拖动未启动");
     }
   } catch (error) {
-    releaseWindowDrag();
     reportClientLog("error", "标题栏拖动调用失败", {
       error: String(error?.message || error),
     });
+  } finally {
+    // Do not keep a time-based lock here. While the native move loop owns
+    // the mouse the next mousedown cannot arrive; once the bridge call
+    // returns, the following drag must be accepted immediately.
+    releaseWindowDrag();
   }
 }
 

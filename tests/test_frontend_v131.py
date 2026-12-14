@@ -63,6 +63,16 @@ class FrontendV131Tests(unittest.TestCase):
         self.assertIn("start_window_drag", self.script)
         self.assertNotIn('addEventListener("mousemove"', self.script)
 
+    def test_repeated_drags_are_not_blocked_by_a_delayed_lock(self) -> None:
+        start = self.script.index("async function startWindowDrag")
+        end = self.script.index("function bindEvents", start)
+        body = self.script[start:end]
+
+        self.assertNotIn("dragResetTimer", self.script)
+        self.assertNotIn("setTimeout", body)
+        self.assertIn("finally", body)
+        self.assertIn("releaseWindowDrag();", body)
+
 
 if __name__ == "__main__":
     unittest.main()

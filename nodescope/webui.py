@@ -738,7 +738,9 @@ class WebApi:
             ok = _begin_native_window_drag_from_native(native)
         else:
             ok = _begin_native_window_drag()
-        if not ok:
+        if ok:
+            logger.info("标题栏原生拖动已启动")
+        else:
             logger.warning("标题栏原生拖动启动失败")
         return {"ok": ok}
 
