@@ -137,6 +137,79 @@ def _cursor_monitor_work_area() -> tuple[int, int, int, int] | None:
         return None
 
 
+def _begin_native_window_drag(
+    user32: Any | None = None,
+    hwnd: int | None = None,
+) -> bool:
+    """Hand the current mouse press to Windows' native caption move loop."""
+
+    if sys.platform != "win32":
+        return False
+    try:
+        api = user32 or ctypes.windll.user32
+        if not hwnd:
+            get_foreground = api.GetForegroundWindow
+            get_foreground.restype = wintypes.HWND
+            hwnd = int(get_foreground() or 0)
+        if not hwnd:
+            return False
+
+        point = wintypes.POINT()
+        get_cursor = api.GetCursorPos
+        get_cursor.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        get_cursor.restype = wintypes.BOOL
+        if get_cursor(ctypes.byref(point)):
+            x = int(point.x)
+            y = int(point.y)
+            lparam = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+        else:
+            lparam = 0
+
+        api.ReleaseCapture()
+        post_message = api.PostMessageW
+        post_message.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        post_message.restype = wintypes.BOOL
+        # WM_NCLBUTTONDOWN + HTCAPTION starts one native move loop. Mouse
+        # movement is consumed by Windows and never round-trips through Python.
+        return bool(post_message(hwnd, 0x00A1, 2, lparam))
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        return False
+
+
+def _begin_native_window_drag_from_native(native: Any) -> bool:
+    if sys.platform != "win32" or native is None:
+        return False
+    try:
+        try:
+            from System import Action
+        except ImportError:
+            import webview.platforms.winforms  # noqa: F401
+
+            from System import Action
+
+        result: dict[str, Any] = {"ok": False}
+
+        def begin_drag() -> None:
+            try:
+                handle = native.Handle
+                result["ok"] = _begin_native_window_drag(
+                    hwnd=int(handle.ToInt64())
+                )
+            except Exception:
+                logger.exception("标题栏原生拖动启动异常")
+
+        native.Invoke(Action(begin_drag))
+        return bool(result["ok"])
+    except Exception:
+        logger.exception("无法在窗口 UI 线程启动原生拖动")
+        return False
+
+
 def _center_window_when_shown(window: webview.Window) -> None:
     if not window.events.shown.wait(10):
         logger.warning("窗口 shown 事件超时，跳过居中定位")
@@ -656,6 +729,18 @@ class WebApi:
                 self.window.destroy()
             return {"ok": True}
         return {"ok": True, "maximized": self._maximized}
+
+    def start_window_drag(self) -> dict[str, Any]:
+        if self.window is None:
+            return {"ok": False}
+        native = getattr(self.window, "native", None)
+        if native is not None:
+            ok = _begin_native_window_drag_from_native(native)
+        else:
+            ok = _begin_native_window_drag()
+        if not ok:
+            logger.warning("标题栏原生拖动启动失败")
+        return {"ok": ok}
 
     def _window_maximized(self) -> bool:
         if self.window is not None:

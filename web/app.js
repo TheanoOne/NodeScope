@@ -34,6 +34,8 @@ const state = {
   openDropdown: null,
   bridgeAttempts: 0,
   lastPollError: "",
+  dragRequested: false,
+  dragResetTimer: null,
   settings: { ...DEFAULT_SETTINGS },
   lastTheme: null,
 };
@@ -991,6 +993,38 @@ async function chooseBackground() {
   }
 }
 
+function releaseWindowDrag() {
+  state.dragRequested = false;
+  if (state.dragResetTimer !== null) {
+    clearTimeout(state.dragResetTimer);
+    state.dragResetTimer = null;
+  }
+}
+
+async function startWindowDrag(event) {
+  if (event.button !== 0 || state.dragRequested) return;
+  const api = pywebviewApi();
+  if (!api || typeof api.start_window_drag !== "function") {
+    reportClientLog("warning", "标题栏拖动接口尚未就绪");
+    return;
+  }
+  event.preventDefault();
+  state.dragRequested = true;
+  state.dragResetTimer = setTimeout(releaseWindowDrag, 1500);
+  try {
+    const result = await api.start_window_drag();
+    if (!result?.ok) {
+      releaseWindowDrag();
+      reportClientLog("warning", "标题栏原生拖动未启动");
+    }
+  } catch (error) {
+    releaseWindowDrag();
+    reportClientLog("error", "标题栏拖动调用失败", {
+      error: String(error?.message || error),
+    });
+  }
+}
+
 function bindEvents() {
   initializeDropdowns();
   if ($("#result-body").dataset.clickBound !== "true") {
@@ -1061,7 +1095,10 @@ function bindEvents() {
   $("#btn-minimize").addEventListener("click", () => windowAction("minimize"));
   $("#btn-maximize").addEventListener("click", () => windowAction("maximize"));
   $("#btn-close").addEventListener("click", () => windowAction("close"));
+  $(".title-drag").addEventListener("mousedown", startWindowDrag);
   $(".title-drag").addEventListener("dblclick", () => windowAction("maximize"));
+  window.addEventListener("mouseup", releaseWindowDrag, true);
+  window.addEventListener("blur", releaseWindowDrag);
 
   $$(".modal-close, [data-close]").forEach((button) => {
     button.addEventListener("click", () => closeModal(button.dataset.close));
