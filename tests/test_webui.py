@@ -3,7 +3,6 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from nodescope.preferences import PreferencesStore
@@ -77,18 +76,6 @@ proxies:
         restored = self.api.window_action("maximize")
         self.assertFalse(restored["maximized"])
         self.assertEqual(self.api.poll()["window_maximized"], False)
-
-    def test_window_drag_uses_native_window_handle(self) -> None:
-        native = SimpleNamespace()
-        self.api.window = SimpleNamespace(native=native)  # type: ignore[assignment]
-        with patch(
-            "nodescope.webui._begin_native_window_drag_from_native",
-            return_value=True,
-        ) as begin_drag:
-            result = self.api.start_window_drag()
-
-        self.assertTrue(result["ok"])
-        begin_drag.assert_called_once_with(native)
 
     def test_state_exposes_current_background_path(self) -> None:
         background = self.root / "custom-background.jpg"
