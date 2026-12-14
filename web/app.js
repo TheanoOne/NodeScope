@@ -464,33 +464,45 @@ function updateResultRow(row, result) {
   }
   name.title = result.name;
   const type = cell(result.type, "col-type");
-  const rtt = numberCell(result.rtt, "ms", "col-num", latencyClass(result.rtt));
-  const std = numberCell(
+  const errors = result.errors || {};
+  const rtt = metricNumberCell(
+    result.rtt,
+    "ms",
+    "col-num",
+    latencyClass(result.rtt),
+    errors.rtt,
+  );
+  const std = metricNumberCell(
     result.rtt_std,
     "ms",
     "col-num",
     latencyClass(result.rtt_std),
+    errors.rtt,
   );
-  const http = numberCell(
+  const http = metricNumberCell(
     result.http,
     "ms",
     "col-num",
     latencyClass(result.http),
+    errors.http,
   );
-  const average = numberCell(
+  const average = metricNumberCell(
     result.average,
     "MB/s",
     "col-speed",
     "speed-cell",
+    errors.download,
   );
-  const maximum = numberCell(
+  const maximum = metricNumberCell(
     result.maximum,
     "MB/s",
     "col-speed",
     "speed-cell",
+    errors.download,
   );
   const sparkline = chartCell(
     Array.isArray(result.samples) ? result.samples : [],
+    errors.download,
   );
   const udp = cell(result.udp || "未测试", "col-udp muted-cell");
 
@@ -522,9 +534,30 @@ function numberCell(value, unit, columnClass, colorClass = "") {
   return td;
 }
 
-function chartCell(samples) {
+function metricNumberCell(
+  value,
+  unit,
+  columnClass,
+  colorClass = "",
+  error = "",
+) {
+  if (error) {
+    const td = cell("失败", `${columnClass} metric-failed`);
+    td.title = error;
+    return td;
+  }
+  return numberCell(value, unit, columnClass, colorClass);
+}
+
+function chartCell(samples, error = "") {
   const td = document.createElement("td");
   td.className = "col-chart";
+  if (error) {
+    td.classList.add("metric-failed");
+    td.textContent = "失败";
+    td.title = error;
+    return td;
+  }
   const source = samples.map(Number).filter(Number.isFinite);
   if (!source.length) {
     td.textContent = "—";
@@ -740,6 +773,9 @@ async function pollBackend() {
     for (const event of data.events || []) {
       if (event.type === "node_started") {
         state.activeNodes.add(event.result.name);
+        mergeResult(event.result);
+        tableChanged = true;
+      } else if (event.type === "node_progress") {
         mergeResult(event.result);
         tableChanged = true;
       } else if (event.type === "node_finished") {

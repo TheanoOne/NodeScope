@@ -123,16 +123,30 @@ class BenchmarkEngine:
                 try:
                     runner.select(node.name, timeout=self.settings.timeout_seconds)
                     time.sleep(0.08)
-                    self._measure_latency(runner, result, node.name)
+                    try:
+                        self._measure_latency(runner, result, node.name)
+                    except Exception as exc:
+                        result.metric_errors["rtt"] = _friendly_error(exc)
+                        self._emit("node_progress", result)
+                        raise
+                    self._emit("node_progress", result)
                     errors: list[str] = []
                     try:
                         self._measure_http_latency(runner, result)
                     except Exception as exc:
-                        errors.append(f"HTTP 延迟：{_friendly_error(exc)}")
+                        detail = _friendly_error(exc).removeprefix(
+                            "HTTP 延迟测试失败："
+                        )
+                        result.metric_errors["http"] = detail
+                        errors.append(f"HTTP 延迟：{detail}")
+                    self._emit("node_progress", result)
                     try:
                         self._measure_download_with_fallback(runner, result)
                     except Exception as exc:
-                        errors.append(f"下载测速：{_friendly_error(exc)}")
+                        detail = _friendly_error(exc)
+                        result.metric_errors["download"] = detail
+                        errors.append(f"下载测速：{detail}")
+                        self._emit("node_progress", result)
                     result.error = "；".join(errors)
                     if result.average_mb_s is None:
                         raise BenchmarkError(result.error or "下载测速失败")
@@ -145,6 +159,9 @@ class BenchmarkEngine:
                 except Exception as exc:
                     result.status = "failed"
                     result.error = _friendly_error(exc)
+                    if not result.metric_errors:
+                        result.metric_errors["rtt"] = result.error
+                    self._emit("node_progress", result)
                 with self._summary_lock:
                     self.summary.completed_nodes += 1
                     self.summary.total_bytes += result.bytes_downloaded
@@ -293,6 +310,10 @@ class BenchmarkEngine:
         started = time.perf_counter()
         collector = _SpeedSampleCollector(started)
         total_bytes = 0
+        result.average_mb_s = None
+        result.maximum_mb_s = None
+        result.second_samples = []
+        result.bytes_downloaded = 0
 
         command = [
             find_curl(),
@@ -345,7 +366,17 @@ class BenchmarkEngine:
                 if not chunk:
                     break
                 total_bytes += len(chunk)
+                sample_count = len(collector.samples)
                 collector.add(len(chunk), time.perf_counter())
+                if len(collector.samples) > sample_count:
+                    live_elapsed = max(time.perf_counter() - started, 0.001)
+                    result.bytes_downloaded = total_bytes
+                    result.second_samples = list(collector.samples)
+                    result.average_mb_s = (
+                        total_bytes / 1_000_000 / live_elapsed
+                    )
+                    result.maximum_mb_s = max(collector.samples)
+                    self._emit("node_progress", result)
         finally:
             if process.poll() is None:
                 process.terminate()

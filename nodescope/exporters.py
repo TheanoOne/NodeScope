@@ -26,6 +26,11 @@ def export_csv(
             row["每秒速度_MB_s"] = " ".join(
                 f"{value:.2f}" for value in result.second_samples
             )
+            row["分项错误"] = json.dumps(
+                row["分项错误"],
+                ensure_ascii=False,
+                sort_keys=True,
+            )
             writer.writerow(row)
         writer.writerow({})
         writer.writerow({"序号": "测试耗时(秒)", "节点名称": f"{summary.elapsed_seconds:.2f}"})

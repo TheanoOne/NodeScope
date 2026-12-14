@@ -30,6 +30,7 @@ class ModelExportTests(unittest.TestCase):
                 maximum_mb_s=14.5,
                 second_samples=[10.0, 12.0, 14.5],
                 bytes_downloaded=2_500_000,
+                metric_errors={"http": "连接超时"},
             ),
             NodeResult(
                 index=2,
@@ -63,12 +64,14 @@ class ModelExportTests(unittest.TestCase):
         self.assertEqual(rows[0]["节点名称"], '香港, "家宽"')
         self.assertEqual(rows[0]["UDP类型"], "未测试")
         self.assertEqual(rows[0]["每秒速度_MB_s"], "10.00 12.00 14.50")
+        self.assertEqual(json.loads(rows[0]["分项错误"]), {"http": "连接超时"})
 
     def test_json_export_has_metadata_and_no_secret_fields(self) -> None:
         path = self.root / "results.json"
         export_json(path, self.results, self.summary, self.settings)
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["results"][0]["平均速度_MB_s"], 12.345)
+        self.assertEqual(data["results"][0]["分项错误"], {"http": "连接超时"})
         self.assertEqual(data["results"][1]["错误"], "连接超时")
         self.assertNotIn("password", path.read_text(encoding="utf-8"))
 

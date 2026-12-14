@@ -33,6 +33,12 @@ class FeedbackV140Tests(unittest.TestCase):
         self.assertIn(".node-status-badge.testing", self.css)
         self.assertIn("active * 0.5", self.script)
 
+    def test_partial_metrics_and_failures_have_distinct_rendering(self) -> None:
+        self.assertIn('event.type === "node_progress"', self.script)
+        self.assertIn("function metricNumberCell", self.script)
+        self.assertIn('cell("失败"', self.script)
+        self.assertIn(".metric-failed", self.css)
+
 
 if __name__ == "__main__":
     unittest.main()

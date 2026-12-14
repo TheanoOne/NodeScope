@@ -77,7 +77,7 @@ cd E:\你的路径\nodescope
 
 ```text
 dist\NodeScope.exe
-release\NodeScope-1.4.0-win-x64.zip
+release\NodeScope-1.5.0-win-x64.zip
 ```
 
 运行单元测试：

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import ctypes
 import io
 import queue
 import re
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from ctypes import wintypes
 
 import webview
 from PIL import Image, ImageOps
@@ -76,6 +78,116 @@ def _saved_settings(raw: dict[str, Any]) -> TestSettings:
 
 TEST_SETTINGS_REVISION = 2
 LEGACY_DEFAULT_SPEED_CAP_MB = 128
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def _centered_in_work_area(
+    work_area: tuple[int, int, int, int],
+    window_size: tuple[int, int],
+) -> tuple[int, int]:
+    left, top, right, bottom = work_area
+    width, height = window_size
+    return (
+        left + (right - left - width) // 2,
+        top + (bottom - top - height) // 2,
+    )
+
+
+def _cursor_monitor_work_area() -> tuple[int, int, int, int] | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        point = wintypes.POINT()
+        user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        if not user32.GetCursorPos(ctypes.byref(point)):
+            return None
+        user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        user32.MonitorFromPoint.restype = wintypes.HANDLE
+        monitor = user32.MonitorFromPoint(point, 2)
+        if not monitor:
+            return None
+        info = _MonitorInfo()
+        info.cbSize = ctypes.sizeof(_MonitorInfo)
+        user32.GetMonitorInfoW.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_MonitorInfo),
+        ]
+        if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            return None
+        return (
+            int(info.rcWork.left),
+            int(info.rcWork.top),
+            int(info.rcWork.right),
+            int(info.rcWork.bottom),
+        )
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return None
+
+
+def _center_and_show_window(window: webview.Window) -> None:
+    if not window.events.shown.wait(10):
+        return
+    try:
+        work_area = _cursor_monitor_work_area()
+        native = getattr(window, "native", None)
+        if work_area is not None and native is not None and sys.platform == "win32":
+            try:
+                try:
+                    from System import Action
+                except ImportError:
+                    import webview.platforms.winforms  # noqa: F401
+
+                    from System import Action
+
+                def position_window() -> None:
+                    user32 = ctypes.windll.user32
+                    handle = native.Handle
+                    hwnd = int(handle.ToInt64())
+                    rect = wintypes.RECT()
+                    user32.GetWindowRect.argtypes = [
+                        wintypes.HWND,
+                        ctypes.POINTER(wintypes.RECT),
+                    ]
+                    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                        return
+                    size = (rect.right - rect.left, rect.bottom - rect.top)
+                    x, y = _centered_in_work_area(work_area, size)
+                    user32.SetWindowPos.argtypes = [
+                        wintypes.HWND,
+                        wintypes.HWND,
+                        ctypes.c_int,
+                        ctypes.c_int,
+                        ctypes.c_int,
+                        ctypes.c_int,
+                        wintypes.UINT,
+                    ]
+                    user32.SetWindowPos(
+                        hwnd,
+                        0,
+                        x,
+                        y,
+                        0,
+                        0,
+                        0x0001 | 0x0004 | 0x0010,
+                    )
+
+                native.Invoke(Action(position_window))
+            except (AttributeError, OSError, TypeError, ValueError):
+                pass
+    finally:
+        try:
+            window.show()
+        except Exception:
+            pass
 
 
 def _run_on_window_ui_thread(window: webview.Window, callback: Any) -> Any:
@@ -629,6 +741,7 @@ def run_web_app() -> None:
         width=1280,
         height=800,
         min_size=(1040, 620),
+        hidden=True,
         frameless=True,
         easy_drag=False,
         draggable=False,
@@ -638,6 +751,8 @@ def run_web_app() -> None:
     )
     api.window = window
     webview.start(
+        _center_and_show_window,
+        args=(window,),
         debug=False,
         private_mode=True,
         icon=str(_app_icon_path()) if _app_icon_path() else None,
@@ -700,5 +815,6 @@ def _result_dict(result: NodeResult) -> dict[str, Any]:
         "samples": result.second_samples,
         "bytes": result.bytes_downloaded,
         "error": result.error,
+        "errors": dict(result.metric_errors),
         "udp": "未测试",
     }

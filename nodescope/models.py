@@ -87,6 +87,7 @@ class NodeResult:
     second_samples: list[float] = field(default_factory=list)
     bytes_downloaded: int = 0
     error: str = ""
+    metric_errors: dict[str, str] = field(default_factory=dict)
 
     @property
     def succeeded(self) -> bool:
@@ -112,6 +113,7 @@ class NodeResult:
             "每秒速度_MB_s": [_round(value, 3) for value in self.second_samples],
             "消耗流量_bytes": self.bytes_downloaded,
             "UDP类型": "未测试",
+            "分项错误": dict(self.metric_errors),
             "错误": self.error,
         }
 

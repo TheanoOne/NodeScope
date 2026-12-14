@@ -736,6 +736,7 @@ button {
 .latency-bad { color: var(--red); }
 .muted-cell { color: var(--muted); }
 .speed-cell { color: var(--green); }
+.metric-failed { color: var(--red); font-weight: 650; }
 
 .sparkline {
   width: 100%;

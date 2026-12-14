@@ -33,6 +33,8 @@ class StartupResponsivenessTests(unittest.TestCase):
         create_window.assert_called_once()
         start.assert_called_once()
         html = create_window.call_args.kwargs["html"]
+        self.assertTrue(create_window.call_args.kwargs["hidden"])
+        self.assertIsNotNone(start.call_args.args[0])
         self.assertIn(
             '<script id="bootstrap-data" type="application/json">null</script>',
             html,
