@@ -10,7 +10,7 @@ NodeScope 是一个 Windows 桌面版 Clash/Mihomo 节点测速工具。它逐�
 
 界面采用浅色 Mac 风格圆角控件，并提供 `None`、`Acrylic`、`Mica`、`MicaAlt` 四种窗口材质选择。材质选择会保存在本机偏好中。
 
-桌面背景默认使用内置照片，并叠加与主题匹配的半透明遮罩。可通过“选择背景图”更换本地 JPG/PNG/WebP 图片或恢复默认背景。“主题”菜单支持跟随 Windows、浅色和深色模式。
+桌面背景默认使用内置照片，并叠加与主题匹配的半透明遮罩。可在设置中点击当前背景图路径，更换本地 JPG/PNG/WebP 图片。“主题”菜单支持跟随 Windows、浅色和深色模式。
 
 窗口使用自绘悬浮标题栏，背景照片会延伸覆盖顶部区域，同时保留拖动、最小化、最大化、关闭和边缘缩放操作。
 
@@ -77,7 +77,7 @@ cd E:\你的路径\nodescope
 
 ```text
 dist\NodeScope.exe
-release\NodeScope-1.3.2-win-x64.zip
+release\NodeScope-1.3.3-win-x64.zip
 ```
 
 运行单元测试：

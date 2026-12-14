@@ -12,18 +12,19 @@ class FrontendV131Tests(unittest.TestCase):
         cls.css = (root / "style.css").read_text(encoding="utf-8")
         cls.script = (root / "app.js").read_text(encoding="utf-8")
 
-    def test_toolbar_order_and_background_button_style(self) -> None:
+    def test_background_picker_is_inside_settings(self) -> None:
         import_button = self.html.index('id="btn-import"')
         subscribe_button = self.html.index('id="btn-subscribe"')
-        background_button = self.html.index('id="btn-background"')
         settings_button = self.html.index('id="btn-settings"')
 
         self.assertLess(import_button, subscribe_button)
-        self.assertLess(subscribe_button, background_button)
-        self.assertLess(background_button, settings_button)
-        self.assertIn(
-            'id="btn-background" class="btn secondary" title="选择背景图"',
-            self.html,
+        self.assertLess(subscribe_button, settings_button)
+        self.assertNotIn('id="btn-background"', self.html)
+        self.assertIn('id="btn-background-path"', self.html)
+        self.assertIn('id="background-path-value"', self.html)
+        self.assertGreater(
+            self.html.index('id="btn-background-path"'),
+            self.html.index('id="set-parallel"'),
         )
 
     def test_titlebar_and_custom_dropdown_contract(self) -> None:

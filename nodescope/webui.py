@@ -214,7 +214,11 @@ class WebApi:
         except Exception as exc:
             return {"ok": False, "message": f"背景加载失败：{exc}"}
         self.preferences.set_background(path)
-        return {"ok": True, "background": data}
+        return {
+            "ok": True,
+            "background": data,
+            "background_path": path,
+        }
 
     def reset_background(self) -> dict[str, Any]:
         self.preferences.set_background("")
@@ -222,6 +226,7 @@ class WebApi:
         return {
             "ok": True,
             "background": _image_data_url(path) if path else "",
+            "background_path": "",
         }
 
     def export_results(self, kind: str) -> dict[str, Any]:
@@ -385,6 +390,7 @@ class WebApi:
                 self.preferences.preferences.theme_mode
             ),
             "material": self.preferences.preferences.window_material,
+            "background_path": self.preferences.preferences.background_path,
             "busy": self.busy,
             "settings": {
                 "ping_count": self.settings.ping_count,

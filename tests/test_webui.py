@@ -76,6 +76,15 @@ proxies:
         self.assertFalse(restored["maximized"])
         self.assertEqual(self.api.poll()["window_maximized"], False)
 
+    def test_state_exposes_current_background_path(self) -> None:
+        background = self.root / "custom-background.jpg"
+        self.api.preferences.set_background(str(background))
+
+        self.assertEqual(
+            self.api._state()["background_path"],
+            str(background.resolve()),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

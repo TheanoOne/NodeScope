@@ -18,7 +18,7 @@
           <strong>NodeScope</strong>
           <span>节点测速台</span>
         </div>
-        <span id="top-version" class="top-version">v1.3.2</span>
+        <span id="top-version" class="top-version">v1.3.3</span>
       </div>
       <div class="window-controls" role="group" aria-label="窗口控制">
         <button id="btn-minimize" class="window-control" type="button" title="最小化" aria-label="最小化">
@@ -52,7 +52,7 @@
               <div class="brand-line">
                 <h1>NodeScope</h1>
                 <span class="brand-cn">节点测速台</span>
-                <span id="version" class="version">v1.3.2</span>
+                <span id="version" class="version">v1.3.3</span>
               </div>
               <p>Clash / Mihomo Node Benchmark</p>
             </div>
@@ -64,7 +64,6 @@
           <div class="toolbar-left">
             <button id="btn-import" class="btn secondary" disabled>导入 YAML</button>
             <button id="btn-subscribe" class="btn secondary" disabled>导入订阅</button>
-            <button id="btn-background" class="btn secondary" title="选择背景图" disabled>选择背景图</button>
             <button id="btn-settings" class="btn secondary" disabled>设置</button>
             <span class="divider"></span>
             <button id="btn-start" class="btn primary">开始测速</button>
@@ -202,6 +201,18 @@
         <label>节点名称过滤（正则） <input id="set-filter"></label>
         <label>并行节点数 <input id="set-parallel" type="number" min="1" max="8"></label>
       </div>
+      <div class="background-setting">
+        <span class="settings-label">当前背景图路径</span>
+        <button
+          id="btn-background-path"
+          class="background-path-button"
+          type="button"
+          title="点击选择新的背景图片"
+        >
+          <span id="background-path-value" class="background-path-value">使用内置默认背景图</span>
+          <span class="background-path-action">点击更换</span>
+        </button>
+      </div>
       <p class="hint">默认 3 节点并行、延迟采样 3 次、每节点下载 4 秒，并按 HTTP 延迟升序展示。速度每 250 毫秒采样一次；多路下载会共同占用本机总带宽。</p>
       <div class="modal-actions">
         <button class="btn secondary" data-close="settings-modal">取消</button>
@@ -235,7 +246,7 @@
         <p>1. 导入 Clash/Mihomo YAML，或直接拖入 YAML 文件。</p>
         <p>2. 测速时建议关闭 TUN/系统代理，避免二次代理影响结果。</p>
         <p>3. 双击标题栏可最大化，窗口边缘可拖动缩放。</p>
-        <p>4. “选择背景图”可更换本地照片；“主题”支持跟随 Windows、浅色和深色。</p>
+        <p>4. 在设置中点击当前背景图路径可更换本地照片；“主题”支持跟随 Windows、浅色和深色。</p>
         <p>5. 选中失败节点可在底部查看具体原因。</p>
       </div>
       <div class="modal-actions">

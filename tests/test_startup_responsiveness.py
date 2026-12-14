@@ -54,7 +54,7 @@ class StartupResponsivenessTests(unittest.TestCase):
             html,
         )
         self.assertIn(
-            'id="btn-background" class="btn secondary" title="选择背景图" disabled',
+            'id="btn-settings" class="btn secondary" disabled',
             html,
         )
 

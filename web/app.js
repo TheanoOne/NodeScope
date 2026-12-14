@@ -30,6 +30,7 @@ const state = {
   bridgeRetryTimer: null,
   themeMode: "System",
   material: "Acrylic",
+  backgroundPath: "",
   openDropdown: null,
   settings: loadSettings(),
   lastTheme: null,
@@ -122,7 +123,6 @@ function setBusy(busy) {
   state.busy = Boolean(busy);
   $("#btn-import").disabled = state.busy;
   $("#btn-subscribe").disabled = state.busy;
-  $("#btn-background").disabled = state.busy;
   $("#btn-settings").disabled = state.busy;
   $("#btn-start").disabled = state.busy || !state.nodes.length;
   $("#btn-stop").disabled = !state.busy;
@@ -328,6 +328,14 @@ function setBackground(dataUrl) {
   $("#wallpaper").style.backgroundImage = `url("${dataUrl}")`;
 }
 
+function updateBackgroundPathField() {
+  const value = $("#background-path-value");
+  if (!value) return;
+  const path = state.backgroundPath.trim();
+  value.textContent = path || "使用内置默认背景图";
+  value.title = path || "当前使用程序内置的默认背景图";
+}
+
 function applyState(data, includeBackground = false) {
   if (!data) return;
   if (data.version) {
@@ -341,6 +349,10 @@ function applyState(data, includeBackground = false) {
   if (data.source) $("#source-label").textContent = data.source;
   if (data.status) $("#status-label").textContent = data.status;
   if (includeBackground && data.background) setBackground(data.background);
+  if (typeof data.background_path === "string") {
+    state.backgroundPath = data.background_path;
+    updateBackgroundPathField();
+  }
   if (data.resolved_theme) setTheme(data.resolved_theme, data.theme_mode);
   if (data.material) setMaterial(data.material);
   if (typeof data.window_maximized === "boolean") {
@@ -760,6 +772,7 @@ function populateSettings() {
   $("#set-speed-url").value = s.speed_url;
   $("#set-filter").value = s.name_filter;
   $("#set-parallel").value = s.parallel_nodes;
+  updateBackgroundPathField();
 }
 
 function readSettingsFromForm() {
@@ -809,6 +822,29 @@ async function startTest() {
   notify("测速已开始");
 }
 
+async function chooseBackground() {
+  const button = $("#btn-background-path");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await pywebviewApi()?.choose_background();
+    if (result?.ok) {
+      setBackground(result.background);
+      if (typeof result.background_path === "string") {
+        state.backgroundPath = result.background_path;
+      }
+      updateBackgroundPathField();
+      notify("背景图片已更换");
+    } else if (!result?.cancelled && result?.message) {
+      notify(result.message, true);
+    }
+  } catch (error) {
+    notify(`背景图片更换失败：${error.message || error}`, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function bindEvents() {
   initializeDropdowns();
   if ($("#result-body").dataset.clickBound !== "true") {
@@ -843,15 +879,7 @@ function bindEvents() {
     await pywebviewApi()?.cancel_test();
   });
   $("#btn-help").addEventListener("click", () => openModal("help-modal"));
-  $("#btn-background").addEventListener("click", async () => {
-    const result = await pywebviewApi()?.choose_background();
-    if (result?.ok) {
-      setBackground(result.background);
-      notify("背景图片已更换");
-    } else if (!result?.cancelled && result?.message) {
-      notify(result.message, true);
-    }
-  });
+  $("#btn-background-path").addEventListener("click", chooseBackground);
   $("#btn-export-json").addEventListener("click", () => exportResult("json"));
   $("#btn-export-csv").addEventListener("click", () => exportResult("csv"));
   $("#btn-subscribe-confirm").addEventListener("click", loadSubscription);
