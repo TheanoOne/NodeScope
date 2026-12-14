@@ -53,6 +53,13 @@ class FrontendV131Tests(unittest.TestCase):
         self.assertNotIn(".sparkline .speed-bar:hover", self.css)
         self.assertNotIn("transition: opacity", self.css)
 
+    def test_titlebar_uses_one_native_drag_request(self) -> None:
+        self.assertNotIn("pywebview-drag-region", self.html)
+        self.assertIn('class="title-drag"', self.html)
+        self.assertIn('addEventListener("mousedown", startWindowDrag)', self.script)
+        self.assertIn("start_window_drag", self.script)
+        self.assertNotIn('addEventListener("mousemove"', self.script)
+
 
 if __name__ == "__main__":
     unittest.main()

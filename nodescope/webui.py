@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import ctypes
 import io
 import queue
 import re
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from ctypes import wintypes
 
 import webview
 from PIL import Image, ImageOps
@@ -72,6 +74,60 @@ def _saved_settings(raw: dict[str, Any]) -> TestSettings:
         return _settings_from_options(raw)
     except (TypeError, ValueError):
         return TestSettings()
+
+
+def _begin_native_window_drag(
+    user32: Any | None = None,
+    hwnd: int | None = None,
+) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        api = user32 or ctypes.windll.user32
+        if not hwnd:
+            get_foreground = api.GetForegroundWindow
+            get_foreground.restype = wintypes.HWND
+            hwnd = get_foreground()
+        if not hwnd:
+            return False
+        api.ReleaseCapture()
+        post_message = api.PostMessageW
+        post_message.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        post_message.restype = wintypes.BOOL
+        # WM_NCLBUTTONDOWN + HTCAPTION enters Windows' native move loop once.
+        return bool(post_message(hwnd, 0x00A1, 2, 0))
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
+def _begin_native_window_drag_from_native(native: Any) -> bool:
+    if sys.platform != "win32" or native is None:
+        return False
+    try:
+        try:
+            from System import Action
+        except ImportError:
+            import webview.platforms.winforms  # noqa: F401
+
+            from System import Action
+
+        result = {"ok": False}
+
+        def begin_drag() -> None:
+            handle = native.Handle
+            result["ok"] = _begin_native_window_drag(
+                hwnd=int(handle.ToInt64())
+            )
+
+        native.Invoke(Action(begin_drag))
+        return result["ok"]
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
 
 
 class WebApi:
@@ -329,6 +385,14 @@ class WebApi:
                 self.window.destroy()
             return {"ok": True}
         return {"ok": True, "maximized": self._maximized}
+
+    def start_window_drag(self) -> dict[str, Any]:
+        if self.window is None:
+            return {"ok": False}
+        native = getattr(self.window, "native", None)
+        if native is not None:
+            return {"ok": _begin_native_window_drag_from_native(native)}
+        return {"ok": _begin_native_window_drag()}
 
     def _window_maximized(self) -> bool:
         if self.window is not None:
