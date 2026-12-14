@@ -81,7 +81,7 @@ cd E:\你的路径\nodescope
 
 ```text
 dist\NodeScope.exe
-release\NodeScope-1.5.4-win-x64.zip
+release\NodeScope-1.5.5-win-x64.zip
 ```
 
 运行单元测试：
@@ -100,6 +100,7 @@ nodescope/benchmark.py     延迟与下载测速
 nodescope/ui.py            Tkinter 桌面界面
 nodescope/exporters.py     CSV/JSON 导出
 assets/mihomo.exe          官方 Mihomo 核心
+tools/generate_icon.py     生成橙色圆角 N 的多尺寸应用图标
 build.ps1                  Windows 便携包构建脚本
 tests/                     自动化测试
 ```
