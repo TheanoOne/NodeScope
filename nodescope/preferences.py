@@ -15,6 +15,7 @@ class Preferences:
     theme_mode: str = "System"
     background_path: str = ""
     test_settings: dict[str, Any] = field(default_factory=dict)
+    test_settings_revision: int = 0
 
 
 class PreferencesStore:
@@ -47,8 +48,14 @@ class PreferencesStore:
         self.preferences.background_path = str(Path(path).resolve()) if path else ""
         return self._save()
 
-    def set_test_settings(self, settings: dict[str, Any]) -> bool:
+    def set_test_settings(
+        self,
+        settings: dict[str, Any],
+        revision: int | None = None,
+    ) -> bool:
         self.preferences.test_settings = dict(settings)
+        if revision is not None:
+            self.preferences.test_settings_revision = int(revision)
         return self._save()
 
     def _load(self) -> None:
@@ -65,6 +72,7 @@ class PreferencesStore:
             theme_mode = raw.get("theme_mode", "System")
             background_path = raw.get("background_path", "")
             test_settings = raw.get("test_settings", {})
+            test_settings_revision = raw.get("test_settings_revision", 0)
             self.preferences = Preferences(
                 last_yaml_path=last_path if isinstance(last_path, str) else "",
                 window_material=(
@@ -80,6 +88,11 @@ class PreferencesStore:
                 ),
                 test_settings=(
                     test_settings if isinstance(test_settings, dict) else {}
+                ),
+                test_settings_revision=(
+                    test_settings_revision
+                    if isinstance(test_settings_revision, int)
+                    else 0
                 ),
             )
             self.active_path = path

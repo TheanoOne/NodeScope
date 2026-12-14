@@ -38,7 +38,7 @@ class PreferencesTests(unittest.TestCase):
             "name_filter": "香港",
             "parallel_nodes": 2,
         }
-        self.assertTrue(store.set_test_settings(test_settings))
+        self.assertTrue(store.set_test_settings(test_settings, revision=2))
         self.assertTrue(store.active_path.is_file())
 
         reloaded = PreferencesStore(data_dir, fallback)
@@ -51,6 +51,7 @@ class PreferencesTests(unittest.TestCase):
             reloaded.preferences.background_path, str(yaml_path.resolve())
         )
         self.assertEqual(reloaded.preferences.test_settings, test_settings)
+        self.assertEqual(reloaded.preferences.test_settings_revision, 2)
 
     def test_invalid_settings_fall_back_to_empty_preferences(self) -> None:
         data_dir = self.root / "portable"

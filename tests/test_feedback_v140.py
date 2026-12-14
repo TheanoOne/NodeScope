@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+class FeedbackV140Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        root = Path(__file__).resolve().parent.parent / "web"
+        cls.html = (root / "index.html").read_text(encoding="utf-8")
+        cls.css = (root / "style.css").read_text(encoding="utf-8")
+        cls.script = (root / "app.js").read_text(encoding="utf-8")
+
+    def test_initial_run_buttons_disabled(self) -> None:
+        self.assertIn(
+            'id="btn-start" class="btn primary" disabled',
+            self.html,
+        )
+        self.assertIn(
+            'id="btn-stop" class="btn danger" disabled',
+            self.html,
+        )
+        self.assertIn(".btn.primary:disabled", self.css)
+        self.assertIn(".btn.danger:disabled", self.css)
+
+    def test_running_rows_keep_original_order_and_show_status(self) -> None:
+        self.assertIn("speed_cap_mb: 32,", self.script)
+        self.assertIn("if (state.busy) {", self.script)
+        self.assertIn("row-testing", self.script)
+        self.assertIn("row-pending", self.script)
+        self.assertIn("node-status-badge testing", self.script)
+        self.assertIn(".node-status-badge.testing", self.css)
+        self.assertIn("active * 0.5", self.script)
+
+
+if __name__ == "__main__":
+    unittest.main()

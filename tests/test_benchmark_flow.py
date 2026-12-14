@@ -102,6 +102,7 @@ class BenchmarkFlowTests(unittest.TestCase):
         self.assertEqual(settings.speed_duration_seconds, 4)
         self.assertEqual(settings.timeout_seconds, 3)
         self.assertEqual(settings.parallel_nodes, 3)
+        self.assertEqual(settings.speed_cap_mb, 32)
 
 
 if __name__ == "__main__":

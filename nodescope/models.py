@@ -36,7 +36,7 @@ class TestSettings:
     ping_interval_seconds: float = 0.15
     timeout_seconds: float = 3.0
     speed_duration_seconds: float = 4.0
-    speed_cap_mb: int = 128
+    speed_cap_mb: int = 32
     latency_url: str = DEFAULT_LATENCY_URL
     speed_url: str = DEFAULT_SPEED_URL
     name_filter: str = ""

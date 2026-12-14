@@ -6,7 +6,7 @@ const DEFAULT_SETTINGS = {
   ping_count: 3,
   timeout_seconds: 3,
   speed_duration_seconds: 4,
-  speed_cap_mb: 128,
+  speed_cap_mb: 32,
   latency_url: "https://www.gstatic.com/generate_204",
   speed_url: "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
   name_filter: "",
@@ -353,8 +353,7 @@ function applyState(data, includeBackground = false) {
 }
 
 function updateControls() {
-  $("#btn-start").disabled = state.busy || !state.nodes.length;
-  $("#btn-stop").disabled = !state.busy;
+  setBusy(state.busy);
   $("#empty-state").classList.toggle("hidden", Boolean(state.results.length));
 }
 
@@ -362,7 +361,9 @@ function updateSummary() {
   const summary = state.summary || {};
   const total = Number(summary.total_nodes || state.nodes.length || 0);
   const completed = Number(summary.completed_nodes || 0);
-  const progress = total > 0 ? Math.min(100, (completed / total) * 100) : 0;
+  const active = state.busy ? state.activeNodes.size : 0;
+  const workDone = Math.min(total, completed + active * 0.5);
+  const progress = total > 0 ? Math.min(100, (workDone / total) * 100) : 0;
   $("#progress-fill").style.width = `${progress}%`;
   $("#progress-label").textContent = `${completed} / ${total}`;
   $("#traffic-label").textContent = `流量 ${formatBytes(summary.total_bytes || 0)}`;
@@ -377,6 +378,11 @@ function updateSummary() {
 }
 
 function sortedResults() {
+  if (state.busy) {
+    return [...state.results].sort(
+      (a, b) => Number(a.index) - Number(b.index),
+    );
+  }
   const successful = state.results.filter((result) => result.status === "success");
   const others = state.results.filter((result) => result.status !== "success")
     .sort((a, b) => Number(a.index) - Number(b.index));
@@ -416,6 +422,8 @@ function renderTable() {
     }
     updateResultRow(row, result);
     row.classList.toggle("selected", state.selectedName === result.name);
+    row.classList.toggle("row-testing", result.status === "testing");
+    row.classList.toggle("row-pending", result.status === "pending");
   }
 
   if (state.selectedName && !activeNames.has(state.selectedName)) {
@@ -440,6 +448,19 @@ function updateResultRow(row, result) {
   const name = cell(result.name, "col-name cell-name");
   if (["failed", "cancelled"].includes(result.status)) {
     name.classList.add("failed");
+  }
+  if (result.status === "testing") {
+    const badge = document.createElement("span");
+    badge.className = "node-status-badge testing";
+    const dot = document.createElement("span");
+    dot.className = "status-dot";
+    badge.append(dot, document.createTextNode("测试中"));
+    name.append(badge);
+  } else if (result.status === "pending") {
+    const badge = document.createElement("span");
+    badge.className = "node-status-badge pending";
+    badge.textContent = "等待";
+    name.append(badge);
   }
   name.title = result.name;
   const type = cell(result.type, "col-type");
@@ -835,15 +856,23 @@ async function chooseYaml() {
 
 async function startTest() {
   const api = pywebviewApi();
-  if (!api) return;
-  const result = await api.start_test(state.settings);
-  if (!result?.ok) {
-    notify(result?.message || "无法开始测速", true);
-    return;
+  if (!api || state.busy || !state.nodes.length) return;
+  setBusy(true);
+  $("#status-label").textContent = "正在启动测速…";
+  try {
+    const result = await api.start_test(state.settings);
+    if (!result?.ok) {
+      setBusy(false);
+      notify(result?.message || "无法开始测速", true);
+      return;
+    }
+    state.activeNodes.clear();
+    applyState(result);
+    notify("测速已开始");
+  } catch (error) {
+    setBusy(false);
+    notify(`无法开始测速：${error.message || error}`, true);
   }
-  state.activeNodes.clear();
-  applyState(result);
-  notify("测速已开始");
 }
 
 async function chooseBackground() {

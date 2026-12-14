@@ -74,15 +74,57 @@ def _saved_settings(raw: dict[str, Any]) -> TestSettings:
         return TestSettings()
 
 
+TEST_SETTINGS_REVISION = 2
+LEGACY_DEFAULT_SPEED_CAP_MB = 128
+
+
+def _run_on_window_ui_thread(window: webview.Window, callback: Any) -> Any:
+    if sys.platform != "win32":
+        return callback()
+    native = getattr(window, "native", None)
+    if native is None:
+        return callback()
+    try:
+        try:
+            from System import Action
+        except ImportError:
+            import webview.platforms.winforms  # noqa: F401
+
+            from System import Action
+    except ImportError:
+        return callback()
+
+    outcome: dict[str, Any] = {}
+
+    def invoke() -> None:
+        try:
+            outcome["value"] = callback()
+        except BaseException as exc:
+            outcome["error"] = exc
+
+    native.Invoke(Action(invoke))
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
 class WebApi:
     def __init__(self) -> None:
         self.window: webview.Window | None = None
         self.preferences = PreferencesStore()
         self.nodes: list[ProxyNode] = []
         self.results: dict[str, NodeResult] = {}
+        saved_raw = self.preferences.preferences.test_settings
         self.settings = _saved_settings(
-            self.preferences.preferences.test_settings
+            saved_raw
         )
+        if (
+            saved_raw
+            and self.preferences.preferences.test_settings_revision
+            < TEST_SETTINGS_REVISION
+            and self.settings.speed_cap_mb == LEGACY_DEFAULT_SPEED_CAP_MB
+        ):
+            self.settings.speed_cap_mb = 32
         self.summary = RunSummary()
         self.events: queue.Queue[dict[str, Any]] = queue.Queue()
         self.cancel_event = threading.Event()
@@ -94,8 +136,11 @@ class WebApi:
         self._background_cache_value = ""
         self._closing = False
         self._maximized = False
+        self._dialog_lock = threading.Lock()
+        self._run_started_at: float | None = None
 
     def bootstrap(self) -> dict[str, Any]:
+        self._migrate_settings()
         last_path = self.preferences.preferences.last_yaml_path
         if last_path and Path(last_path).is_file():
             try:
@@ -106,14 +151,40 @@ class WebApi:
                 self.status = f"上次 YAML 自动加载失败：{exc}"
         return self._state(include_background=True)
 
+    def _migrate_settings(self) -> None:
+        saved = self.preferences.preferences
+        if not saved.test_settings:
+            return
+        if saved.test_settings_revision >= TEST_SETTINGS_REVISION:
+            return
+        if self.settings.speed_cap_mb == LEGACY_DEFAULT_SPEED_CAP_MB:
+            self.settings.speed_cap_mb = 32
+        self.preferences.set_test_settings(
+            _settings_payload(self.settings),
+            revision=TEST_SETTINGS_REVISION,
+        )
+
     def choose_yaml(self) -> dict[str, Any]:
         if self.window is None:
             return {"ok": False, "message": "窗口尚未初始化。"}
-        paths = self.window.create_file_dialog(
-            webview.FileDialog.OPEN,
-            allow_multiple=False,
-            file_types=("Clash/Mihomo YAML (*.yaml;*.yml)", "所有文件 (*.*)"),
-        )
+        if not self._dialog_lock.acquire(blocking=False):
+            return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
+        try:
+            paths = _run_on_window_ui_thread(
+                self.window,
+                lambda: self.window.create_file_dialog(
+                    webview.FileDialog.OPEN,
+                    allow_multiple=False,
+                    file_types=(
+                        "Clash/Mihomo YAML (*.yaml;*.yml)",
+                        "所有文件 (*.*)",
+                    ),
+                ),
+            )
+        except Exception as exc:
+            return {"ok": False, "message": f"无法打开 YAML 选择器：{exc}"}
+        finally:
+            self._dialog_lock.release()
         if not paths:
             return {"ok": False, "cancelled": True}
         return self.load_yaml_path(paths[0])
@@ -167,7 +238,10 @@ class WebApi:
             settings = _settings_from_options(options)
         except (TypeError, ValueError) as exc:
             return {"ok": False, "message": f"设置无效：{exc}"}
-        self.preferences.set_test_settings(_settings_payload(settings))
+        self.preferences.set_test_settings(
+            _settings_payload(settings),
+            revision=TEST_SETTINGS_REVISION,
+        )
         self.settings = settings
         eligible = [
             node
@@ -185,6 +259,7 @@ class WebApi:
         }
         self.summary = RunSummary(total_nodes=len(eligible))
         self.busy = True
+        self._run_started_at = time.monotonic()
         self.status = "正在启动内置 Mihomo…"
         self.worker = threading.Thread(
             target=self._run_worker,
@@ -200,7 +275,10 @@ class WebApi:
             settings = _settings_from_options(options)
         except (TypeError, ValueError) as exc:
             return {"ok": False, "message": f"设置无效：{exc}"}
-        if not self.preferences.set_test_settings(_settings_payload(settings)):
+        if not self.preferences.set_test_settings(
+            _settings_payload(settings),
+            revision=TEST_SETTINGS_REVISION,
+        ):
             return {"ok": False, "message": "无法写入本地设置文件。"}
         self.settings = settings
         return {"ok": True, "settings": _settings_payload(settings)}
@@ -218,6 +296,24 @@ class WebApi:
                 events.append(self.events.get_nowait())
             except queue.Empty:
                 break
+        latest_summary: dict[str, Any] | None = None
+        for event in events:
+            event_summary = event.get("summary")
+            if isinstance(event_summary, dict):
+                latest_summary = event_summary
+        if latest_summary is not None:
+            self.summary = RunSummary(
+                completed_nodes=int(
+                    latest_summary.get("completed_nodes", 0)
+                ),
+                total_nodes=int(
+                    latest_summary.get("total_nodes", self.summary.total_nodes)
+                ),
+                total_bytes=int(latest_summary.get("total_bytes", 0)),
+                elapsed_seconds=float(
+                    latest_summary.get("elapsed_seconds", 0.0)
+                ),
+            )
         if self.busy is False and self.worker is not None and not self.worker.is_alive():
             self.worker = None
         return {
@@ -251,11 +347,24 @@ class WebApi:
     def choose_background(self) -> dict[str, Any]:
         if self.window is None:
             return {"ok": False}
-        paths = self.window.create_file_dialog(
-            webview.FileDialog.OPEN,
-            allow_multiple=False,
-            file_types=("图片 (*.jpg;*.jpeg;*.png;*.webp;*.bmp)", "所有文件 (*.*)"),
-        )
+        if not self._dialog_lock.acquire(blocking=False):
+            return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
+        try:
+            paths = _run_on_window_ui_thread(
+                self.window,
+                lambda: self.window.create_file_dialog(
+                    webview.FileDialog.OPEN,
+                    allow_multiple=False,
+                    file_types=(
+                        "图片 (*.jpg;*.jpeg;*.png;*.webp;*.bmp)",
+                        "所有文件 (*.*)",
+                    ),
+                ),
+            )
+        except Exception as exc:
+            return {"ok": False, "message": f"无法打开图片选择器：{exc}"}
+        finally:
+            self._dialog_lock.release()
         if not paths:
             return {"ok": False, "cancelled": True}
         path = str(Path(paths[0]).resolve())
@@ -283,13 +392,27 @@ class WebApi:
         if self.window is None or not self.results:
             return {"ok": False, "message": "没有可导出的结果。"}
         extension = ".csv" if kind == "csv" else ".json"
-        paths = self.window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            save_filename=f"nodescope-results{extension}",
-            file_types=(
-                ("CSV 文件 (*.csv)" if kind == "csv" else "JSON 文件 (*.json)"),
-            ),
-        )
+        if not self._dialog_lock.acquire(blocking=False):
+            return {"ok": False, "message": "另一个文件选择窗口正在打开。"}
+        try:
+            paths = _run_on_window_ui_thread(
+                self.window,
+                lambda: self.window.create_file_dialog(
+                    webview.FileDialog.SAVE,
+                    save_filename=f"nodescope-results{extension}",
+                    file_types=(
+                        (
+                            "CSV 文件 (*.csv)"
+                            if kind == "csv"
+                            else "JSON 文件 (*.json)"
+                        ),
+                    ),
+                ),
+            )
+        except Exception as exc:
+            return {"ok": False, "message": f"无法打开导出窗口：{exc}"}
+        finally:
+            self._dialog_lock.release()
         if not paths:
             return {"ok": False, "cancelled": True}
         target = Path(paths[0] if isinstance(paths, (list, tuple)) else paths)
@@ -457,12 +580,21 @@ class WebApi:
 
     def _summary_dict(self, summary: RunSummary | None = None) -> dict[str, Any]:
         value = summary or self.summary
-        return {
+        data = {
             "elapsed_seconds": round(value.elapsed_seconds, 3),
             "total_bytes": value.total_bytes,
             "completed_nodes": value.completed_nodes,
             "total_nodes": value.total_nodes,
         }
+        if self.busy and self._run_started_at is not None:
+            data["elapsed_seconds"] = round(
+                max(
+                    value.elapsed_seconds,
+                    time.monotonic() - self._run_started_at,
+                ),
+                3,
+            )
+        return data
 
 
 def run_web_app() -> None:
