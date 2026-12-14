@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import ctypes
+import math
 import os
 import queue
 import sys
@@ -101,6 +102,18 @@ COLUMNS = (
     Column("samples", "每秒速度", 220, "chart"),
     Column("udp", "UDP 类型", 95),
 )
+MAX_CHART_BARS = 48
+
+
+def _compact_speed_samples(samples: list[float]) -> list[float]:
+    if len(samples) <= MAX_CHART_BARS:
+        return list(samples)
+    compacted: list[float] = []
+    for index in range(MAX_CHART_BARS):
+        start = index * len(samples) // MAX_CHART_BARS
+        end = max(start + 1, (index + 1) * len(samples) // MAX_CHART_BARS)
+        compacted.append(max(samples[start:end]))
+    return compacted
 
 
 class RoundedButton(tk.Canvas):
@@ -423,8 +436,8 @@ class ResultTable(tk.Frame):
         self.on_sort = on_sort
         self.on_select = on_select
         self.results: list[NodeResult] = []
-        self.sort_key = "average"
-        self.sort_desc = True
+        self.sort_key = "http_latency"
+        self.sort_desc = False
         self.row_height = 30
         self.header_height = 38
         self.total_width = sum(column.width for column in COLUMNS)
@@ -539,7 +552,15 @@ class ResultTable(tk.Frame):
                     self.sort_desc = not self.sort_desc
                 else:
                     self.sort_key = column.key
-                    self.sort_desc = column.key not in {"name", "type"}
+                    ascending_first = {
+                        "index",
+                        "name",
+                        "type",
+                        "rtt",
+                        "rtt_std",
+                        "http_latency",
+                    }
+                    self.sort_desc = column.key not in ascending_first
                 self.on_sort(column.key)
                 self._draw_header()
                 self._draw()
@@ -573,11 +594,12 @@ class ResultTable(tk.Frame):
             marker = ""
             if self.sort_key == column.key:
                 marker = " ▼" if self.sort_desc else " ▲"
+            centered = column.kind == "chart"
             self.header.create_text(
-                x + 8,
+                x + column.width / 2 if centered else x + 8,
                 self.header_height / 2,
                 text=column.title + marker,
-                anchor="w",
+                anchor="center" if centered else "w",
                 fill=TEXT,
                 font=("Microsoft YaHei UI", 9, "bold"),
             )
@@ -741,19 +763,40 @@ class ResultTable(tk.Frame):
                 font=("Microsoft YaHei UI", 9),
             )
             return
-        visible = samples[-30:]
-        gap = 1
+        visible = _compact_speed_samples(samples)
+        gap = 0.65 if len(visible) > 36 else 1.2 if len(visible) > 24 else 2.2
         bar_width = max(1.5, (width - gap * (len(visible) - 1)) / len(visible))
         baseline = y + height
         for index, sample in enumerate(visible):
             ratio = min(1.0, sample / max(maximum, 0.001))
-            bar_height = max(1.5, ratio * height)
+            bar_height = 0 if sample <= 0 else max(1.5, ratio * height)
             left = x + index * (bar_width + gap)
-            self.body.create_rectangle(
-                left,
-                baseline - bar_height,
-                left + bar_width,
-                baseline,
+            if bar_height == 0:
+                continue
+            top = baseline - bar_height
+            right = left + bar_width
+            radius = min(bar_width / 2, 3.0, bar_height / 2)
+            points: list[float] = [left, baseline]
+            steps = 5
+            for step in range(steps + 1):
+                angle = math.pi + (math.pi / 2) * step / steps
+                points.extend(
+                    [
+                        left + radius + radius * math.cos(angle),
+                        top + radius + radius * math.sin(angle),
+                    ]
+                )
+            for step in range(steps + 1):
+                angle = (3 * math.pi / 2) + (math.pi / 2) * step / steps
+                points.extend(
+                    [
+                        right - radius + radius * math.cos(angle),
+                        top + radius + radius * math.sin(angle),
+                    ]
+                )
+            points.extend([right, baseline])
+            self.body.create_polygon(
+                points,
                 fill="#67b7ef",
                 outline="",
             )
@@ -2259,7 +2302,7 @@ class MainWindow:
             "使用说明",
             "1. 导入 Clash/Mihomo YAML 或 Clash 格式订阅。\n"
             "2. 测速时建议关闭 TUN/系统代理，避免二次代理影响结果。\n"
-            "3. 默认 3 节点并行、延迟采样 3 次、每节点下载 4 秒；HTTP 失败仍继续测速。\n"
+            "3. 默认 3 节点并行、延迟采样 3 次、每节点下载 4 秒，并按 HTTP 延迟升序展示；速度每 250 毫秒采样一次；HTTP 失败仍继续测速。\n"
             "4. RTT 使用 HTTPS generate_204 请求，并启用 Mihomo 统一延迟口径。\n"
             "5. UDP NAT 类型和上传速度不在 v1 测试范围内。\n"
             "6. 订阅链接和节点凭据不会写入导出结果。",

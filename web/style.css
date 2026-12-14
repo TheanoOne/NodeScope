@@ -200,29 +200,65 @@ button {
 
 .window-controls {
   display: flex;
-  gap: 3px;
+  align-items: center;
+  gap: 2px;
 }
 
 .window-control {
-  width: 34px;
-  height: 28px;
+  width: 36px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: background-color .14s ease, color .14s ease;
+}
+
+.window-icon {
+  width: 12px;
+  height: 12px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+
+.window-control .icon-restore,
+.window-control.is-maximized .icon-maximize {
+  display: none;
+}
+
+.window-control.is-maximized .icon-restore {
+  display: block;
 }
 
 .window-control:hover {
-  background: var(--card);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.window-control:active {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
 }
 
 .window-control.close:hover {
   color: white;
   background: #d95353;
+}
+
+.window-control.close:active {
+  color: white;
+  background: #c74646;
+}
+
+.window-control:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, white);
+  outline-offset: -3px;
 }
 
 .workspace {
@@ -482,7 +518,7 @@ button {
 
 #result-table {
   width: 100%;
-  min-width: 1170px;
+  min-width: 1200px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -537,8 +573,9 @@ button {
 .col-type { width: 94px; text-align: left; }
 .col-num { width: 98px; text-align: center; }
 .col-speed { width: 108px; text-align: center; }
-.col-chart { width: 210px; text-align: left; }
+.col-chart { width: auto; text-align: center; }
 .col-udp { width: 100px; text-align: center; }
+#result-table td.col-chart { padding: 0 10px; }
 
 .sort-mark {
   color: var(--accent);
@@ -562,17 +599,24 @@ button {
 .speed-cell { color: var(--green); }
 
 .sparkline {
-  height: 20px;
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  width: 100%;
+  height: 26px;
+  display: block;
+  margin: 0 auto;
+  overflow: visible;
 }
 
-.sparkline span {
-  width: 4px;
-  min-height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: color-mix(in srgb, var(--blue) 72%, white);
+.sparkline .speed-bar {
+  transition: opacity .12s ease;
+}
+
+.sparkline .speed-bar:hover {
+  opacity: .72;
+}
+
+.sparkline .speed-baseline {
+  stroke: color-mix(in srgb, var(--border) 90%, transparent);
+  stroke-width: .55;
 }
 
 .empty-state {

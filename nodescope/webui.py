@@ -43,6 +43,7 @@ class WebApi:
         self._background_cache_path = ""
         self._background_cache_value = ""
         self._closing = False
+        self._maximized = False
 
     def bootstrap(self) -> dict[str, Any]:
         last_path = self.preferences.preferences.last_yaml_path
@@ -179,6 +180,7 @@ class WebApi:
             "resolved_theme": resolve_theme(
                 self.preferences.preferences.theme_mode
             ),
+            "window_maximized": self._window_maximized(),
         }
 
     def set_theme(self, mode: str) -> dict[str, Any]:
@@ -255,10 +257,12 @@ class WebApi:
         if action == "minimize":
             self.window.minimize()
         elif action == "maximize":
-            if self.window.state == "maximized":
+            if self._window_maximized():
                 self.window.restore()
+                self._maximized = False
             else:
                 self.window.maximize()
+                self._maximized = True
         elif action == "close":
             self._closing = True
             self.cancel_event.set()
@@ -269,7 +273,20 @@ class WebApi:
                 ).start()
             else:
                 self.window.destroy()
-        return {"ok": True}
+            return {"ok": True}
+        return {"ok": True, "maximized": self._maximized}
+
+    def _window_maximized(self) -> bool:
+        if self.window is not None:
+            try:
+                state = self.window.state
+            except Exception:
+                state = ""
+            if state == "maximized":
+                self._maximized = True
+            elif state == "normal":
+                self._maximized = False
+        return self._maximized
 
     def _run_worker(self, settings: TestSettings, eligible_count: int) -> None:
         runners: list[MihomoRunner] = []

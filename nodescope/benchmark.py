@@ -25,6 +25,42 @@ class BenchmarkError(Exception):
 
 
 EventCallback = Callable[[str, NodeResult, RunSummary], None]
+SPEED_SAMPLE_INTERVAL_SECONDS = 0.25
+_PARTIAL_SAMPLE_MIN_SECONDS = 0.2
+
+
+class _SpeedSampleCollector:
+    """把流式读取的字节数换算为固定时间窗口内的 MB/s 样本。"""
+
+    def __init__(
+        self,
+        started_at: float,
+        interval_seconds: float = SPEED_SAMPLE_INTERVAL_SECONDS,
+    ) -> None:
+        self.started_at = started_at
+        self.interval_seconds = interval_seconds
+        self.last_mark = started_at
+        self.window_start = started_at
+        self.window_bytes = 0
+        self.samples: list[float] = []
+
+    def add(self, byte_count: int, now: float) -> None:
+        self.window_bytes += byte_count
+        while now >= self.last_mark + self.interval_seconds:
+            mark = self.last_mark + self.interval_seconds
+            duration = max(mark - self.window_start, 0.001)
+            self.samples.append(self.window_bytes / 1_000_000 / duration)
+            self.window_start = mark
+            self.last_mark = mark
+            self.window_bytes = 0
+
+    def finish(self, now: float) -> list[float]:
+        partial_duration = max(now - self.window_start, 0.001)
+        if partial_duration >= _PARTIAL_SAMPLE_MIN_SECONDS and self.window_bytes:
+            self.samples.append(
+                self.window_bytes / 1_000_000 / partial_duration
+            )
+        return self.samples
 
 
 class BenchmarkEngine:
@@ -255,11 +291,8 @@ class BenchmarkEngine:
     ) -> None:
         self._check_cancel()
         started = time.perf_counter()
-        last_mark = started
-        window_start = started
-        window_bytes = 0
+        collector = _SpeedSampleCollector(started)
         total_bytes = 0
-        samples: list[float] = []
 
         command = [
             find_curl(),
@@ -312,15 +345,7 @@ class BenchmarkEngine:
                 if not chunk:
                     break
                 total_bytes += len(chunk)
-                window_bytes += len(chunk)
-                now = time.perf_counter()
-                while now >= last_mark + 1.0:
-                    mark = last_mark + 1.0
-                    duration = max(mark - window_start, 0.001)
-                    samples.append(window_bytes / 1_000_000 / duration)
-                    window_start = mark
-                    window_bytes = 0
-                    last_mark = mark
+                collector.add(len(chunk), time.perf_counter())
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -338,9 +363,7 @@ class BenchmarkEngine:
             process.stdout.close()
 
         elapsed = max(time.perf_counter() - started, 0.001)
-        partial_duration = time.perf_counter() - window_start
-        if partial_duration >= 0.2 and window_bytes:
-            samples.append(window_bytes / 1_000_000 / partial_duration)
+        samples = collector.finish(time.perf_counter())
 
         result.bytes_downloaded = total_bytes
         if total_bytes == 0:

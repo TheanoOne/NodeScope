@@ -20,8 +20,8 @@ const state = {
   busy: false,
   activeNodes: new Set(),
   selectedName: null,
-  sortKey: "average",
-  sortDesc: true,
+  sortKey: "http",
+  sortDesc: false,
   initialized: false,
   bootstrapping: false,
   polling: false,
@@ -141,6 +141,15 @@ function setMaterial(material) {
   $("#material-select").value = value;
 }
 
+function setWindowMaximized(maximized) {
+  const button = $("#btn-maximize");
+  const isMaximized = Boolean(maximized);
+  button.classList.toggle("is-maximized", isMaximized);
+  const label = isMaximized ? "恢复" : "最大化";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
 function setBackground(dataUrl) {
   if (!dataUrl) return;
   $("#wallpaper").style.backgroundImage = `url("${dataUrl}")`;
@@ -161,6 +170,9 @@ function applyState(data, includeBackground = false) {
   if (includeBackground && data.background) setBackground(data.background);
   if (data.resolved_theme) setTheme(data.resolved_theme, data.theme_mode);
   if (data.material) setMaterial(data.material);
+  if (typeof data.window_maximized === "boolean") {
+    setWindowMaximized(data.window_maximized);
+  }
   setBusy(Boolean(data.busy));
   updateSummary();
   renderTable();
@@ -264,19 +276,130 @@ function numberCell(value, unit, columnClass, colorClass = "") {
 function chartCell(samples) {
   const td = document.createElement("td");
   td.className = "col-chart";
-  const chart = document.createElement("div");
-  chart.className = "sparkline";
-  const visible = samples.slice(-34);
-  const maximum = Math.max(0.01, ...visible.map(Number));
-  for (const value of visible) {
-    const bar = document.createElement("span");
-    bar.style.height = `${Math.max(2, (Number(value) / maximum) * 20)}px`;
-    bar.title = `${Number(value).toFixed(2)} MB/s`;
-    chart.append(bar);
+  const source = samples.map(Number).filter(Number.isFinite);
+  if (!source.length) {
+    td.textContent = "—";
+    return td;
   }
-  if (!visible.length) chart.textContent = "—";
+
+  const chart = document.createElementNS(SVG_NS, "svg");
+  chart.setAttribute("class", "sparkline");
+  chart.setAttribute("viewBox", "0 0 200 24");
+  chart.setAttribute("preserveAspectRatio", "none");
+  chart.setAttribute("role", "img");
+  chart.setAttribute(
+    "aria-label",
+    `速度样本 ${source.length} 个，最高 ${Math.max(...source).toFixed(2)} MB/s`,
+  );
+
+  chartCell.serial = (chartCell.serial || 0) + 1;
+  const gradientId = `speed-gradient-${chartCell.serial}`;
+  const defs = document.createElementNS(SVG_NS, "defs");
+  const gradient = document.createElementNS(SVG_NS, "linearGradient");
+  gradient.setAttribute("id", gradientId);
+  gradient.setAttribute("x1", "0");
+  gradient.setAttribute("y1", "0");
+  gradient.setAttribute("x2", "0");
+  gradient.setAttribute("y2", "1");
+  const topStop = document.createElementNS(SVG_NS, "stop");
+  topStop.setAttribute("offset", "0%");
+  topStop.style.stopColor = "var(--blue)";
+  topStop.style.stopOpacity = ".95";
+  const bottomStop = document.createElementNS(SVG_NS, "stop");
+  bottomStop.setAttribute("offset", "100%");
+  bottomStop.style.stopColor = "var(--blue)";
+  bottomStop.style.stopOpacity = ".45";
+  gradient.append(topStop, bottomStop);
+  defs.append(gradient);
+  chart.append(defs);
+
+  const visible = compactSpeedSamples(source);
+  const maximum = Math.max(0.001, ...visible.map((item) => item.value));
+  const gap =
+    visible.length > 36 ? 0.65 : visible.length > 24 ? 1.2 : 2.2;
+  const barWidth = Math.max(
+    0.55,
+    (200 - gap * (visible.length - 1)) / visible.length,
+  );
+  const baseline = 23.2;
+  const plotHeight = 20.8;
+
+  visible.forEach((item, index) => {
+    const barHeight =
+      item.value === 0
+        ? 0
+        : Math.max(1, (item.value / maximum) * plotHeight);
+    const barX = index * (barWidth + gap);
+    const barTop = baseline - barHeight;
+    const radius = Math.min(barWidth / 2, 2.6, barHeight / 2);
+    const bar = document.createElementNS(SVG_NS, "path");
+    bar.setAttribute("class", "speed-bar");
+    bar.setAttribute(
+      "d",
+      barHeight === 0
+        ? `M ${barX} ${baseline} H ${barX + barWidth}`
+        : [
+            `M ${barX} ${baseline}`,
+            `L ${barX} ${barTop + radius}`,
+            `Q ${barX} ${barTop} ${barX + radius} ${barTop}`,
+            `L ${barX + barWidth - radius} ${barTop}`,
+            `Q ${barX + barWidth} ${barTop} ${barX + barWidth} ${barTop + radius}`,
+            `L ${barX + barWidth} ${baseline}`,
+            "Z",
+          ].join(" "),
+    );
+    bar.setAttribute("fill", `url(#${gradientId})`);
+    const start = (
+      item.startIndex * SPEED_SAMPLE_INTERVAL_SECONDS
+    ).toFixed(2);
+    const end = (item.endIndex * SPEED_SAMPLE_INTERVAL_SECONDS).toFixed(2);
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent =
+      item.startIndex + 1 === item.endIndex
+        ? `${end} 秒：${item.value.toFixed(2)} MB/s`
+        : `${start}–${end} 秒峰值：${item.value.toFixed(2)} MB/s`;
+    bar.append(title);
+    chart.append(bar);
+  });
+
+  const baselineLine = document.createElementNS(SVG_NS, "line");
+  baselineLine.setAttribute("class", "speed-baseline");
+  baselineLine.setAttribute("x1", "0");
+  baselineLine.setAttribute("y1", String(baseline + 0.35));
+  baselineLine.setAttribute("x2", "200");
+  baselineLine.setAttribute("y2", String(baseline + 0.35));
+  chart.append(baselineLine);
   td.append(chart);
   return td;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SPEED_SAMPLE_INTERVAL_SECONDS = 0.25;
+const MAX_SPEED_BARS = 48;
+
+function compactSpeedSamples(samples) {
+  if (samples.length <= MAX_SPEED_BARS) {
+    return samples.map((value, index) => ({
+      value,
+      startIndex: index,
+      endIndex: index + 1,
+    }));
+  }
+  const compacted = [];
+  for (let index = 0; index < MAX_SPEED_BARS; index += 1) {
+    const startIndex = Math.floor((index * samples.length) / MAX_SPEED_BARS);
+    const endIndex = Math.max(
+      startIndex + 1,
+      Math.floor(((index + 1) * samples.length) / MAX_SPEED_BARS),
+    );
+    const bucket = samples.slice(startIndex, endIndex);
+    compacted.push({
+      value: Math.max(...bucket),
+      startIndex,
+      endIndex,
+    });
+  }
+  return compacted;
 }
 
 function updateSortMarks() {
@@ -341,6 +464,9 @@ async function pollBackend() {
       } else if (event.type === "error") {
         notify(event.message || "测速失败", true);
       }
+    }
+    if (typeof data.window_maximized === "boolean") {
+      setWindowMaximized(data.window_maximized);
     }
     setBusy(Boolean(data.busy));
     updateSummary();
@@ -454,10 +580,16 @@ function bindEvents() {
       notify(String(error.message || error), true);
     }
   });
-  $("#btn-minimize").addEventListener("click", () => pywebviewApi()?.window_action("minimize"));
-  $("#btn-maximize").addEventListener("click", () => pywebviewApi()?.window_action("maximize"));
-  $("#btn-close").addEventListener("click", () => pywebviewApi()?.window_action("close"));
-  $(".title-drag").addEventListener("dblclick", () => pywebviewApi()?.window_action("maximize"));
+  const windowAction = async (action) => {
+    const result = await pywebviewApi()?.window_action(action);
+    if (typeof result?.maximized === "boolean") {
+      setWindowMaximized(result.maximized);
+    }
+  };
+  $("#btn-minimize").addEventListener("click", () => windowAction("minimize"));
+  $("#btn-maximize").addEventListener("click", () => windowAction("maximize"));
+  $("#btn-close").addEventListener("click", () => windowAction("close"));
+  $(".title-drag").addEventListener("dblclick", () => windowAction("maximize"));
 
   $$(".modal-close, [data-close]").forEach((button) => {
     button.addEventListener("click", () => closeModal(button.dataset.close));
@@ -473,7 +605,15 @@ function bindEvents() {
       if (state.sortKey === key) state.sortDesc = !state.sortDesc;
       else {
         state.sortKey = key;
-        state.sortDesc = !["name", "type", "index"].includes(key);
+        const ascendingFirst = new Set([
+          "index",
+          "name",
+          "type",
+          "rtt",
+          "rtt_std",
+          "http",
+        ]);
+        state.sortDesc = !ascendingFirst.has(key);
       }
       renderTable();
     });

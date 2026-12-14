@@ -53,6 +53,29 @@ proxies:
         self.assertNotIn("server", payload)
         self.assertEqual(payload["udp"], "未测试")
 
+    def test_maximize_action_reports_restore_state(self) -> None:
+        class DummyWindow:
+            state = "normal"
+
+            def maximize(self) -> None:
+                self.state = "maximized"
+
+            def restore(self) -> None:
+                self.state = "normal"
+
+            def minimize(self) -> None:
+                pass
+
+        self.api.window = DummyWindow()  # type: ignore[assignment]
+
+        maximized = self.api.window_action("maximize")
+        self.assertTrue(maximized["maximized"])
+        self.assertEqual(self.api.poll()["window_maximized"], True)
+
+        restored = self.api.window_action("maximize")
+        self.assertFalse(restored["maximized"])
+        self.assertEqual(self.api.poll()["window_maximized"], False)
+
 
 if __name__ == "__main__":
     unittest.main()
